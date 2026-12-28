@@ -1,0 +1,45 @@
+const test = require('node:test'), a = require('node:assert/strict'), L = require('../site/lib.js');
+const cm = { idProduct: 1, low: .02, trend: .14, avg30: .1, 'low-holo': .08, 'trend-holo': .39, 'avg30-holo': .31 };
+const tp = { unit: 'USD', normal: { productId: 9, marketPrice: .24 }, 'reverse-holofoil': { productId: 9, marketPrice: .41 } };
+const furret = { variants_detailed: ['normal', 'reverse'].map((type) => ({ type, size: 'standard', pricing: { cardmarket: cm, tcgplayer: tp } })) };
+const holo = { idProduct: 2, trend: 325, 'trend-holo': 123 }, less = { idProduct: 3, trend: 3096, 'trend-holo': 0 };
+const zard = { variants_detailed: [
+  { type: 'holo', subtype: 'unlimited', pricing: { cardmarket: holo, tcgplayer: { holofoil: { marketPrice: 1019 } } } },
+  { type: 'holo', subtype: 'shadowless', stamp: ['1st-edition'], pricing: { cardmarket: less, tcgplayer: null } },
+  { type: 'holo', subtype: 'shadowless', pricing: { cardmarket: less, tcgplayer: null } },
+  { type: 'holo', subtype: '1999-2000-copyright' }] };
+test('normal and reverse holo get their own price', () => {
+  a.deepEqual([L.prices(furret, 'normal').cardmarket.amount, L.prices(furret, 'normal').tcgplayer.amount], [.14, .24]);
+  a.deepEqual([L.prices(furret, 'reverse').cardmarket.amount, L.prices(furret, 'reverse').tcgplayer.amount], [.39, .41]);
+  a.equal(L.prices(furret, 'normal').cardmarket.mixed, false);
+});
+test('a card that only exists as holo uses the main price', () => {
+  a.deepEqual(L.versions(zard).map((v) => v.key), ['holo', 'holo.shadowless.1st-edition', 'holo.shadowless']);
+  a.equal(L.prices(zard, 'holo').cardmarket.amount, 325); a.equal(L.prices(zard, 'holo').cardmarket.mixed, false);
+  const f = L.prices(zard, 'holo.shadowless.1st-edition');
+  a.equal(f.cardmarket.amount, 3096); a.equal(f.cardmarket.mixed, true); a.equal(f.tcgplayer, null);
+});
+test('missing data gives no price instead of zero', () => {
+  a.equal(L.prices({ variants: { normal: true }, pricing: { cardmarket: { trend: 0, avg: null }, tcgplayer: null } }, '').cardmarket, null);
+  a.equal(L.prices({}, 'x').tcgplayer, null);
+});
+test('search text', () => {
+  a.deepEqual(L.parseQuery(' charizard  199/165 '), { words: ['charizard'], number: '199', total: '165' });
+  a.deepEqual(L.parseQuery('charizard TG03'), { words: ['charizard'], number: 'TG03', total: '' });
+  a.deepEqual(L.parseQuery('porygon2').words, ['porygon2']); a.equal(L.bare('006'), '6');
+});
+test('digital Pocket cards are left out', () => {
+  for (const x of ['A1-035', 'B1a-013', 'P-A-001']) a.equal(L.isReal(x), false);
+  for (const x of ['base1-4', '30th-c-001', 'swsh4.5sv-SV107', '2024sv-1']) a.equal(L.isReal(x), true);
+  a.equal(L.setIdOf('30th-c-001'), '30th-c');
+});
+test('share link keeps everything', async () => {
+  const list = { name: 'Zoë', items: [{ id: 'base1-4', version: 'holo', note: 'Engels, 100% 😀', pc: { amount: 310.5, currency: 'USD', date: '2026-12-28' } }, { id: 'swsh3-136', version: 'reverse', note: '' }] };
+  a.deepEqual(await L.decodeList(await L.encodeList(list)), list);
+  const big = { name: '', items: Array.from({ length: 100 }, (_, i) => ({ id: 'sv03.5-' + i, version: 'normal', note: '' })) };
+  const code = await L.encodeList(big); a.ok(code.length < 1500, String(code.length));
+});
+test('broken or nasty links are refused or cleaned', async () => {
+  await a.rejects(L.decodeList('nope')); await a.rejects(L.decodeList('<script>'));
+  a.deepEqual(L.cleanList({ items: [{ id: '../../x' }, { id: 'a-1"><img>' }, null, { id: 'a-1', version: 'X Y', pc: { amount: -4 } }] }).items, [{ id: 'a-1', version: '', note: '' }]);
+});
