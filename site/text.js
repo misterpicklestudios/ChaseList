@@ -2,6 +2,7 @@
 globalThis.APP_NAME = 'Chaselist';
 globalThis.TEXT = {
   nl: {
+    heroT: "Zet je droomkaarten op één lijst", heroP: "Zoek een Pokémonkaart, zet ze op je wishlist en stuur één link naar wie iets wil kopen. Zij zien de juiste kaart en wat ze waard is.", go: "Zoek", ideasT: "Nog geen idee?", ideasP: "Tik op een kaart om ze te bekijken, of zet ze meteen op je lijst.", tabs: ["Klein cadeau", "Favoriet bij fans", "Droomkaart"], quick: "Zet op lijst", stepsT: "Zo werkt het", steps: [["Kies je kaarten", "Zoek op naam, nummer of set. Van één Pokémon bestaan vaak tientallen kaarten, dus kies precies de juiste."], ["Deel één link", "Stuur ze naar je ouders, vrienden of lief. Ze hebben geen account of app nodig."], ["Krijg de juiste kaart", "De koper ziet de foto, het nummer en wat drie prijssites zeggen."]], range: "Reken op", to: "tot", differ: "De sites verschillen veel. Vergelijk goed in welke staat de kaart is.", findT: "Zoek een kaart", progress: "gekocht", where: "Hier staat het nummer", made: "Gemaakt door", browse: "Of blader door een set",
     mine: 'Mijn wishlist', add: 'Kaarten zoeken', share: 'Deel wishlist', yourName: 'Je naam', namePh: 'Bv. Lotte',
     nameHint: 'Staat boven je lijst als je ze deelt.',
     emptyT: 'Welke kaart wil je het liefst?', empty: 'Zoek een Pokémon en tik op een kaart om ze op je wishlist te zetten. Daarna deel je de lijst met één link.',
@@ -28,6 +29,7 @@ globalThis.TEXT = {
     v: { normal: 'Gewoon', holo: 'Holo', reverse: 'Reverse holo', '1st-edition': '1st edition', shadowless: 'Shadowless', jumbo: 'Jumbo' },
   },
   en: {
+    heroT: "Put your dream cards on one list", heroP: "Find a Pokémon card, add it to your wishlist and send one link to whoever is buying. They see the right card and what it is worth.", go: "Search", ideasT: "No idea yet?", ideasP: "Tap a card to look closer, or put it straight on your list.", tabs: ["Small gifts", "Fan favourites", "Dream cards"], quick: "Add to list", stepsT: "How it works", steps: [["Pick your cards", "Search by name, number or set. One Pokémon often has dozens of cards, so choose exactly the right one."], ["Share one link", "Send it to your parents, friends or partner. They need no account and no app."], ["Get the right card", "The buyer sees the photo, the number and what three price sites say."]], range: "Expect to pay", to: "to", differ: "The sites differ a lot. Compare the condition of the card carefully.", findT: "Find a card", progress: "bought", where: "The number is here", made: "Made by", browse: "Or browse a set",
     mine: 'My wishlist', add: 'Find cards', share: 'Share wishlist', yourName: 'Your name', namePh: 'E.g. Lotte',
     nameHint: 'Shown above your list when you share it.',
     emptyT: 'Which card do you want most?', empty: 'Search for a Pokémon and tap a card to put it on your wishlist. Then share the list with one link.',
@@ -54,3 +56,11 @@ globalThis.TEXT = {
     v: { normal: 'Normal', holo: 'Holo', reverse: 'Reverse holo', '1st-edition': '1st edition', shadowless: 'Shadowless', jumbo: 'Jumbo' },
   },
 };
+
+// Cards shown on the front page: [small gifts, fan favourites, dream cards]. The fan at the top uses FAN.
+globalThis.FAN = ['sv08-238', 'base1-4', 'swsh7-215', 'sv03.5-199', 'swsh8-271'];
+globalThis.IDEAS = [
+  ['sv03.5-151', 'sv08-057', 'sv03.5-205', 'swsh7-203', 'sv03.5-143'],
+  ['sv03.5-173', 'sv03.5-166', 'sv03.5-168', 'sv03.5-170', 'swsh12.5-160', 'base1-58'],
+  ['swsh7-215', 'sv03.5-199', 'base1-4', 'swsh8-271', 'me02-125', 'swsh11-186'],
+];

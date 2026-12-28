@@ -8,8 +8,9 @@
     get(k, d) { try { return JSON.parse(localStorage.getItem('chaselist.' + k)) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem('chaselist.' + k, JSON.stringify(v)); } catch { /* full or blocked */ } },
   };
-  let lang = store.get('lang', (navigator.language || 'nl').toLowerCase().startsWith('nl') ? 'nl' : 'en');
-  if (!TEXT[lang]) lang = 'nl';
+  // English first; a shared link opens in the language of whoever made it
+  let lang = store.get('lang', (location.hash.match(/&l=(\w+)/) || [])[1] || 'en');
+  if (!TEXT[lang]) lang = 'en';
   let T = TEXT[lang];
   let mine = Lib.cleanList(store.get('list', { name: '', items: [] }));
   const saveMine = () => store.set('list', mine);
@@ -145,6 +146,34 @@
   const SITES = [['pricecharting', 'PriceCharting'], ['cardmarket', 'Cardmarket'], ['tcgplayer', 'TCGplayer']];
 
   // ---- pieces ----
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function tilt(el) {
+    el.classList.add('tilt');
+    el.addEventListener('pointermove', (e) => {
+      if (calm.matches || e.pointerType === 'touch') return;
+      const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height;
+      el.style.setProperty('--ry', ((x - .5) * 22).toFixed(1) + 'deg'); el.style.setProperty('--rx', ((.5 - y) * 18).toFixed(1) + 'deg'); el.style.setProperty('--sx', (x * 100).toFixed(0) + '%'); el.style.setProperty('--sy', (y * 100).toFixed(0) + '%');
+    });
+    el.addEventListener('pointerleave', () => ['--rx', '--ry', '--sx', '--sy'].forEach((k) => el.style.removeProperty(k)));
+    return el;
+  }
+  // The back of a card that is still loading; it turns over when the photo is there
+  function flip(id, onclick) {
+    const front = h('span', { class: 'front' }), el = h(onclick ? 'button' : 'span', { class: 'flip', type: onclick ? 'button' : null }, h('span', { class: 'back' }), front);
+    el.ready = getCard(id).then(async (c) => {
+      if (!c) { el.remove(); return null; }
+      const pic = photo(c, 'high', true); front.append(tilt(pic)); if (onclick) { el.setAttribute('aria-label', c.name); el.addEventListener('click', () => onclick(c)); }
+      const im = pic.querySelector('img'); if (im && !im.complete) await new Promise((ok) => { im.addEventListener('load', ok); im.addEventListener('error', ok); });
+      el.classList.add('up'); return c;
+    }).catch(() => null);
+    return el;
+  }
+  function range(card, item) {
+    const p = Lib.prices(card, item.version), all = [inEuro(item.pc), inEuro(p.cardmarket), inEuro(p.tcgplayer)].filter(Boolean);
+    if (all.length < 2) return null;
+    const lo = Math.min(...all), hi = Math.max(...all), show = (n) => n < 20 ? money(n, 'EUR') : money(Math.round(n), 'EUR').replace(/[.,]00$/, '');
+    return h('p', { class: 'range' }, T.range + ' ', h('strong', {}, show(lo) === show(hi) ? show(lo) : `${show(lo)} ${T.to} ${show(hi)}`), hi / lo > 1.8 ? h('span', {}, T.differ) : null);
+  }
   function photo(card, size, eager) {
     const blank = () => h('span', { class: 'blank' }, h('b', {}, card.name), h('span', {}, T.photoless));
     if (!card.image) return h('span', { class: 'photo' }, blank());
@@ -188,7 +217,7 @@
       const many = Lib.versions(card).length > 1;
       li.replaceChildren(
         h('button', { type: 'button', class: 'open', onclick: () => detail(card, item, shared) },
-          photo(card, 'low'), h('span', { class: 'name' }, card.name),
+          tilt(photo(card, 'low')), h('span', { class: 'name' }, card.name),
           h('span', { class: 'meta' }, `${card.set.name}, ${cardNumber(card)}`),
           many || item.version.includes('.') ? h('span', { class: 'meta ver' }, versionName(Lib.prices(card, item.version).key)) : null),
         item.note ? h('p', { class: 'note' }, item.note) : '',
@@ -196,7 +225,7 @@
       if (shared) {
         const k = item.id + '|' + item.version, box = h('input', { type: 'checkbox', checked: !!shared.bought[k] });
         li.classList.toggle('bought', box.checked);
-        box.addEventListener('change', () => { box.checked ? shared.bought[k] = 1 : delete shared.bought[k]; store.set('bought', shared.bought); li.classList.toggle('bought', box.checked); });
+        box.addEventListener('change', () => { box.checked ? shared.bought[k] = 1 : delete shared.bought[k]; store.set('bought', shared.bought); li.classList.toggle('bought', box.checked); shared.count(); });
         li.append(h('label', { class: 'check', title: T.boughtHint }, box, T.bought));
       }
       return card;
@@ -238,10 +267,10 @@
 
   function detail(card, item, shared) {
     const vs = Lib.versions(card);
-    const saved = shared ? null : onMine(card.id);
+    const saved = shared ? null : onMine(card.id), before = mine.items.length;
     const draft = { id: card.id, version: vs.some((v) => v.key === item?.version) ? item.version : vs[0].key, note: item?.note || '', pc: item?.pc };
     const stack = h('div', {});
-    const draw = () => stack.replaceChildren(priceStack(card, draft, true));
+    const draw = () => stack.replaceChildren(...[range(card, draft), priceStack(card, draft, true)].filter(Boolean));
     draw();
     getRate().then(draw);
     const keep = () => { if (saved) { Object.assign(saved, Lib.cleanList({ items: [draft] }).items[0]); if (!draft.pc) delete saved.pc; saveMine(); } };
@@ -272,12 +301,12 @@
         h('div', { class: 'field' }, h('label', { for: 'pc' }, T.pcAsk), h('div', { class: 'pc' }, cur, amount), h('p', { class: 'hint' }, T.pcHint)),
         h('div', { class: 'field' }, h('label', { for: 'note' }, T.note), note));
     }
-    const d = modal(card.name, h('div', { class: 'detail' }, photo(card, 'high', true), side));
+    const d = modal(card.name, h('div', { class: 'detail' }, tilt(photo(card, 'high', true)), side));
     if (!shared) {
       side.append(saved
         ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: () => d.close() }, T.save), h('button', { type: 'button', onclick: () => { d.close(); removeItem(saved); } }, T.remove))
         : h('button', { type: 'button', class: 'main', onclick: () => { mine.items.push(Lib.cleanList({ items: [draft] }).items[0]); saveMine(); d.close(); toast(T.added); } }, T.addCard));
-      d.addEventListener('close', () => { if (view === 'mine') render(); else refreshMarks(); });
+      d.addEventListener('close', () => { if (view === 'mine' && mine.items.length !== before) render(); else if (view === 'mine' && mine.items.length) render(); else refreshMarks(); });
     }
   }
 
@@ -288,7 +317,7 @@
     const out = h('input', { type: 'text', readOnly: true, 'aria-label': 'Link', onfocus: () => out.select() });
     const name = h('input', { type: 'text', id: 'who', maxlength: 40, placeholder: T.namePh, value: mine.name });
     const go = h('a', { target: '_blank', rel: 'noopener' }, T.preview);
-    const make = async () => { url = baseUrl() + '#w=' + await Lib.encodeList(mine); out.value = url; go.href = url; };
+    const make = async () => { url = baseUrl() + '#w=' + await Lib.encodeList(mine) + (lang === 'en' ? '' : '&l=' + lang); out.value = url; go.href = url; };
     name.addEventListener('input', () => { mine.name = name.value; saveMine(); make(); });
     await make();
     modal(T.shareT, h('div', { class: 'sharebox' }, h('h2', {}, T.shareT),
@@ -303,31 +332,81 @@
   // ---- screens ----
   let view = 'mine', refreshMarks = () => {}, lastSearch = { text: '', set: '' }, turn = 0;
 
-  const header = (...kids) => h('header', {}, h('a', { class: 'brand', href: '#', onclick: (e) => { if (!location.hash) { e.preventDefault(); show('mine'); } } }, APP_NAME), h('div', { class: 'acts' }, kids,
-    h('button', { type: 'button', class: 'lang', lang: lang === 'nl' ? 'en' : 'nl', onclick: () => { lang = lang === 'nl' ? 'en' : 'nl'; T = TEXT[lang]; store.set('lang', lang); render(); } }, lang === 'nl' ? 'English' : 'Nederlands')));
-  const footer = () => h('footer', {}, T.foot);
+  function header(active) {
+    const n = mine.items.length, inShared = location.hash.startsWith('#w=');
+    const go = (v) => (e) => { if (!inShared) { e.preventDefault(); show(v); } else if (v === 'search') { view = 'search'; wanted = 'search'; } };
+    const tab = (v, text, count) => h('a', { href: '#', class: active === v ? 'here' : null, 'aria-current': active === v ? 'page' : null, onclick: go(v) }, text, count ? h('span', { class: 'n' }, String(count)) : null);
+    return h('header', {}, h('div', { class: 'in' }, h('a', { class: 'brand', href: '#', 'aria-label': APP_NAME, onclick: go('mine') }, h('img', { src: 'icon.svg', alt: '', width: '40', height: '40' }), h('span', {}, APP_NAME)),
+      h('nav', {}, tab('search', T.add), tab('mine', T.mine, n)),
+      h('button', { type: 'button', class: 'lang', lang: lang === 'nl' ? 'en' : 'nl', onclick: () => { lang = lang === 'nl' ? 'en' : 'nl'; T = TEXT[lang]; store.set('lang', lang); render(); } }, lang === 'nl' ? 'English' : 'Nederlands')));
+  }
+  function footer() {
+    const face = h('span', { class: 'pickle' }); fetch('pickle.svg').then((r) => r.ok ? r.text() : '').then((s) => { face.innerHTML = s; face.firstElementChild?.setAttribute('aria-hidden', 'true'); }).catch(() => {});
+    return h('footer', {}, h('div', { class: 'in' }, face, h('div', {}, h('p', { class: 'made' }, T.made + ' ', h('a', { href: 'https://misterpicklestudios.github.io/PicklePortfolio/' }, 'Mister Pickle Studios')), h('p', {}, T.foot))));
+  }
   const show = (v) => { view = v; render(); scrollTo(0, 0); };
+  let wanted = '';
+  function quickAdd(id) {
+    if (onMine(id)) return;
+    mine.items.push(Lib.cleanList({ items: [{ id, version: '' }] }).items[0]); saveMine(); refreshMarks(); toast(T.added);
+  }
+  function countBadge() {
+    const tab = $app.querySelector('nav a:last-child'); if (!tab) return;
+    tab.querySelector('.n')?.remove(); if (mine.items.length) tab.append(h('span', { class: 'n' }, String(mine.items.length)));
+  }
+  function searchForm(onrun, live) {
+    const input = h('input', { type: 'search', placeholder: T.searchPh, 'aria-label': T.searchPh, value: lastSearch.text, autocomplete: 'off', enterkeyhint: 'search', spellcheck: false });
+    const form = h('form', { class: 'search', role: 'search', onsubmit: (e) => { e.preventDefault(); onrun(); if (live) input.blur(); } }, input, h('button', { type: 'submit', class: 'main' }, T.go));
+    return { form, input };
+  }
+
+  // ---- front page, while the list is empty ----
+  function homeScreen() {
+    const { form, input } = searchForm(() => { lastSearch = { text: input.value, set: '' }; show('search'); });
+    const open = (c) => detail(c, onMine(c.id));
+    const fan = h('div', { class: 'fan' }, FAN.map((id) => { const f = flip(id, open); f.ready.then(async (c) => { if (!c) return; await getRate(); const p = Lib.prices(c, '').cardmarket; if (p) f.querySelector('.front').append(h('span', { class: 'sticker' }, money(Math.round(p.amount), 'EUR').replace(/[.,]00$/, ''))); }); return f; }));
+    const row = h('ul', { class: 'ideas' }), tabs = h('div', { class: 'tabs' });
+    const pick = (i) => {
+      tabs.querySelectorAll('button').forEach((b, j) => b.setAttribute('aria-pressed', i === j));
+      row.replaceChildren(...IDEAS[i].map((id) => {
+        const li = h('li', { 'data-id': id }), f = flip(id, open), name = h('span', { class: 'name' }, '\u00a0'), price = h('span', { class: 'sticker' });
+        const add = h('button', { type: 'button', class: 'quick', onclick: () => quickAdd(id) }, h('span', { class: 'mark' }));
+        li.append(f, name, add);
+        f.ready.then((c) => { if (!c) { li.remove(); return; } name.textContent = c.name; const p = Lib.prices(c, '').cardmarket; if (p) { price.textContent = money(p.amount, 'EUR'); f.querySelector('.front').append(price); } });
+        return li;
+      }));
+      refreshMarks();
+    };
+    refreshMarks = () => { countBadge(); row.querySelectorAll('li').forEach((li) => { const on = !!onMine(li.dataset.id); li.classList.toggle('on', on); li.querySelector('.mark').textContent = on ? T.onList : '+ ' + T.quick; li.querySelector('.quick').disabled = on; }); };
+    T.tabs.forEach((t, i) => tabs.append(h('button', { type: 'button', onclick: () => pick(i) }, t)));
+    pick(1);
+    $app.replaceChildren(header('mine'), h('main', { class: 'home' },
+      h('section', { class: 'hero' }, h('div', { class: 'say' }, h('h1', {}, T.heroT), h('p', {}, T.heroP), form, h('p', { class: 'hint' }, T.searchHint)), fan),
+      h('section', { class: 'sheet' }, h('div', { class: 'head' }, h('div', {}, h('h2', {}, T.ideasT), h('p', {}, T.ideasP)), tabs), row),
+      h('section', { class: 'steps' }, h('h2', {}, T.stepsT), h('ol', {}, T.steps.map(([a, b]) => h('li', {}, h('h3', {}, a), h('p', {}, b)))))), footer());
+  }
 
   function mineScreen() {
     const n = mine.items.length;
-    const tiles = mine.items.map((i) => tile(i));
-    const total = h('p', { class: 'total' });
-    if (n) fillTotal(total, mine.items.slice(), tiles);
-    $app.replaceChildren(header(), h('main', {},
-      n ? [h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.mine), total), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => show('search') }, T.add), h('button', { type: 'button', class: 'main', onclick: shareDialog }, T.share))), h('ul', { class: 'grid' }, tiles)]
-        : h('div', { class: 'empty' }, h('h1', {}, T.emptyT), h('p', {}, T.empty), h('button', { type: 'button', class: 'main', onclick: () => show('search') }, T.add))), footer());
+    if (!n) return homeScreen();
+    const tiles = mine.items.map((i) => tile(i)), total = h('p', { class: 'total' });
+    fillTotal(total, mine.items.slice(), tiles);
+    $app.replaceChildren(header('mine'), h('main', {},
+      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.mine), total), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => show('search') }, T.add), h('button', { type: 'button', class: 'main', onclick: shareDialog }, T.share))),
+      h('div', { class: 'binder' }, h('ul', { class: 'grid' }, tiles))), footer());
   }
 
   function searchScreen() {
-    const input = h('input', { type: 'search', placeholder: T.searchPh, 'aria-label': T.searchPh, value: lastSearch.text, autocomplete: 'off', enterkeyhint: 'search', spellcheck: false });
-    const pick = h('select', { 'aria-label': T.set }, h('option', { value: '' }, T.allSets));
+    const { form, input } = searchForm(() => { clearTimeout(t); run(); }, true);
+    const pick = h('select', { 'aria-label': T.browse }, h('option', { value: '' }, T.allSets));
     const info = h('p', { class: 'hint', role: 'status' }, T.searchHint), grid = h('ul', { class: 'grid results' }), more = h('div', { class: 'more' });
     getSets().then((S) => { pick.append(...S.slice().reverse().map((s) => h('option', { value: s.id }, s.name))); pick.value = lastSearch.set; }).catch(() => {});
 
     refreshMarks = () => grid.querySelectorAll('[data-id]').forEach((b) => {
       const on = !!onMine(b.dataset.id); b.classList.toggle('on', on);
-      b.querySelector('.mark').textContent = on ? T.onList : '';
+      const q = b.nextElementSibling; q.disabled = on; q.firstElementChild.textContent = on ? T.onList : '+ ' + T.quick;
     });
+    const marks = refreshMarks; refreshMarks = () => { marks(); countBadge(); };
     const run = async () => {
       const my = ++turn;
       lastSearch = { text: input.value, set: pick.value };
@@ -344,7 +423,7 @@
           grid.append(h('li', { class: 'tile' }, h('button', { type: 'button', class: 'open', 'data-id': c.id, onclick: async (e) => {
             const b = e.currentTarget; b.disabled = true;
             try { const full = await getCard(c.id); full ? detail(full, onMine(c.id)) : toast(T.none); } catch { toast(T.offline); } finally { b.disabled = false; }
-          } }, photo(c, 'low'), h('span', { class: 'name' }, c.name), h('span', { class: 'meta' }, `${s?.name || ''}, ${c.localId}`), h('span', { class: 'mark' }))));
+          } }, tilt(photo(c, 'low')), h('span', { class: 'name' }, c.name), h('span', { class: 'meta' }, `${s?.name || ''}, ${c.localId}`)), h('button', { type: 'button', class: 'quick', onclick: () => quickAdd(c.id) }, h('span', { class: 'mark' }))));
         });
         refreshMarks();
         more.replaceChildren(list.length ? h('button', { type: 'button', onclick: next }, T.more) : '');
@@ -353,37 +432,39 @@
     };
     let t; input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 350); });
     pick.addEventListener('change', run);
-    $app.replaceChildren(header(h('button', { type: 'button', onclick: () => show('mine') }, T.mine)), h('main', {},
-      h('form', { class: 'search', role: 'search', onsubmit: (e) => { e.preventDefault(); clearTimeout(t); run(); input.blur(); } }, input, pick), info, grid, more), footer());
+    $app.replaceChildren(header('search'), h('main', {}, h('h1', {}, T.findT),
+      form, h('label', { class: 'browse' }, T.browse, pick), info, h('div', { class: 'binder' }, grid), more), footer());
     if (lastSearch.text || lastSearch.set) getSets().catch(() => {}).then(run); else input.focus();
   }
 
   function sharedScreen(list) {
-    const shared = { bought: store.get('bought', {}) };
+    const shared = { bought: store.get('bought', {}) }, n = list.items.length;
+    const bar = h('div', { class: 'progress' }, h('span', { class: 'fill' }), h('span', { class: 'txt' }));
+    shared.count = () => { const b = list.items.filter((i) => shared.bought[i.id + '|' + i.version]).length; bar.querySelector('.fill').style.width = b / n * 100 + '%'; bar.querySelector('.txt').textContent = `${b} / ${n} ${T.progress}`; };
     const tiles = list.items.map((i) => tile(i, shared)), total = h('p', { class: 'total' });
-    fillTotal(total, list.items, tiles);
+    fillTotal(total, list.items, tiles); shared.count();
     document.title = T.sharedT(list.name.trim());
-    $app.replaceChildren(header(h('a', { class: 'btn', href: '#' }, T.own)), h('main', {},
-      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.sharedT(list.name.trim())), h('p', { class: 'lead' }, T.sharedIntro), total)),
-      h('details', { class: 'how' }, h('summary', {}, T.howT), h('ul', {}, T.how.map((x) => h('li', {}, x)))),
-      h('ul', { class: 'grid' }, tiles),
+    const guide = h('div', { class: 'guide' }, h('div', { class: 'sample', 'aria-hidden': 'true' }, h('i', {}), h('b', {}), h('b', {}), h('span', {}, '199/165'), h('em', {}, T.where)), h('div', {}, h('h2', {}, T.howT), h('ul', {}, T.how.map((x) => h('li', {}, x)))));
+    $app.replaceChildren(header(''), h('main', {},
+      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.sharedT(list.name.trim())), h('p', { class: 'lead' }, T.sharedIntro), total), bar),
+      h('div', { class: 'binder' }, h('ul', { class: 'grid' }, tiles)), guide,
       h('div', { class: 'more' }, h('button', { type: 'button', onclick: () => {
         list.items.forEach((i) => { if (!mine.items.some((m) => m.id === i.id && m.version === i.version)) mine.items.push(structuredClone(i)); });
-        saveMine(); toast(T.copied);
-      } }, T.copyList))), footer());
+        saveMine(); countBadge(); toast(T.copied);
+      } }, T.copyList), h('a', { class: 'btn', href: '#' }, T.own))), footer());
   }
 
   async function render() {
     document.documentElement.lang = lang;
     document.title = APP_NAME;
     refreshMarks = () => {};
-    const m = location.hash.match(/^#w=(.*)$/);
+    const m = location.hash.match(/^#w=([^&]*)/);
     if (m) {
       try { const l = await Lib.decodeList(m[1]); if (!l.items.length) throw 0; sharedScreen(l); }
       catch { $app.replaceChildren(header(), h('main', {}, h('div', { class: 'empty' }, h('h1', {}, T.badLink), h('a', { class: 'btn', href: '#' }, T.own))), footer()); }
     } else if (view === 'search') searchScreen(); else mineScreen();
   }
-  addEventListener('hashchange', () => { view = 'mine'; document.querySelector('dialog[open]')?.close(); render(); scrollTo(0, 0); });
+  addEventListener('hashchange', () => { view = wanted || 'mine'; wanted = ''; document.querySelector('dialog[open]')?.close(); render(); scrollTo(0, 0); });
   addEventListener('storage', (e) => { if (e.key === 'chaselist.list') { mine = Lib.cleanList(store.get('list', mine)); if (!location.hash && view === 'mine' && !document.querySelector('dialog[open]')) render(); } });
   render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

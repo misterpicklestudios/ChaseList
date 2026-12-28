@@ -5,7 +5,7 @@ A wishlist for Pokémon cards that you share with one link. Every card shows its
 By Mister Pickle Studios. Plain HTML, CSS and JavaScript in `site/`, no build step. Every push to `main` runs the tests and puts it online.
 
 - `site/lib.js`: choosing the right price per version, reading search text, share links
-- `site/text.js`: all text (Dutch and English) and the app name
+- `site/text.js`: all text (English by default, Dutch by choice), the app name and the cards shown on the front page
 - `site/app.js`: screens
 - `node --test test/lib.test.js`: tests of the logic
 - `python3 test/browser.py`: plays the whole app in a browser with made-up card data
