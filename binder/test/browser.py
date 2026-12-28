@@ -64,6 +64,8 @@ try:
         # names with a number in them, and numbers with zeros
         asked = []; pc.on('request', lambda r: '/v2/en/cards?' in r.url and asked.append(r.url.split('?')[1])); pc.goto(URL + '#/find')
         for w, want in (('Porygon2', 'name=Porygon2'), ('mew 151', 'name=mew&localId=151'), ('pikachu 025/165', 'name=pikachu&localId=25'), ('#007', 'localId=7'), ('TG12', 'localId=TG12'), ('mr. mime', 'name=mr.%20mime')): pc.get_by_placeholder('Name, for').fill(w); pc.wait_for_timeout(600); assert asked[-1] == want, (w, asked[-1])
+        brief = lambda i, n: dict(id=i, name=n, localId=i.split('-')[1]); cp.route('https://api.tcgdex.net/v2/en/cards?**', lambda r: r.fulfill(json=[brief('sv08-151', 'Mewtwo ex'), brief('sv03.5-151', 'Mew ex'), brief('sv08-1510', 'Mew')], headers={'access-control-allow-origin': '*'}))
+        pc.get_by_placeholder('Name, for').fill('mew  151'); expect(pc.locator('.cell > b')).to_have_text(['Mew ex', 'Mewtwo ex']); cp.unroute('https://api.tcgdex.net/v2/en/cards?**')
         # link the phone, both live
         pc.goto(URL + '#/you'); pc.get_by_role('button', name='Show a code').click(); code = pc.locator('.code').inner_text(); shot(pc, 'pc-code')
         ph.goto(URL + '#join=' + code.replace(' ', '')); ph.get_by_role('button', name='Koppel', exact=True).click(); expect(ph.locator('#toast')).to_contain_text('Gekoppeld'); expect(pc.locator('dialog')).to_have_count(0); shot(ph, 'phone-you'); fits(ph, 'you'); shot(pc, 'pc-you')

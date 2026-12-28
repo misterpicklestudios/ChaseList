@@ -253,7 +253,10 @@
       const m = w.match(/^(?:(.*?)\s+)?#?([A-Za-z]{0,4}\d+)(?:\/[A-Za-z]{0,4}\d+)?$/), code = m && !m[1] && /^[A-Za-z]/.test(m[2]) && !/^(TG|GG|SV|RC|SWSH|SM|XY|BW|DP|HGSS)\d/i.test(m[2]), name = m && !code ? (m[1] || '').trim() : w, num = m && !code ? m[2] : '';
       try {
         let r = await Store.json(`https://api.tcgdex.net/v2/en/cards?${name ? 'name=' + encodeURIComponent(name) : ''}${num ? `${name ? '&' : ''}localId=${encodeURIComponent(Core.bare(num).match(/^([A-Z]*)/)[0] ? num.toUpperCase() : Core.bare(num))}` : ''}`); if (my !== no) return;
-        r = r.filter((c) => byId.has(Core.setIdOf(c.id)) && (!num || Core.bare(c.localId) === Core.bare(num))); const date = (c) => byId.get(Core.setIdOf(c.id)).date; r.sort((a, b) => date(b).localeCompare(date(a)));
+        r = r.filter((c) => byId.has(Core.setIdOf(c.id)) && (!num || Core.bare(c.localId) === Core.bare(num))); const date = (c) => byId.get(Core.setIdOf(c.id)).date; const total = +(w.match(/\/[A-Za-z]*(\d+)$/) || [])[1] || 0, low = name.toLowerCase();
+        // The set with that many cards first, then the exact name, then names that start with it as a whole word, and the newest first
+        const rank = (c) => { const n = c.name.toLowerCase(); return (total && byId.get(Core.setIdOf(c.id)).official !== total ? 10 : 0) + (!low || n === low ? 0 : n.startsWith(low + ' ') || n.startsWith(low + '-') ? 1 : n.split(/[ -]/).includes(low) ? 2 : 3); };
+        r.sort((a, b) => rank(a) - rank(b) || date(b).localeCompare(date(a)));
         out.replaceChildren(...(r.length ? r.slice(0, 120).map((c) => { const s = byId.get(Core.setIdOf(c.id)), card = { id: c.id, n: c.name, l: c.localId, img: c.image || '', v: [] }, mine = Store.all(`c:${c.id}|`).reduce((n, x) => n + x[1], 0); return h('button', { type: 'button', class: 'cell' + (mine ? ' mine' : ''), onclick: async (e) => { const b = e.currentTarget; b.classList.add('busy'); try { sheet(await oneCard(c.id)); } catch { toast(T.failed); } b.classList.remove('busy'); } }, face(card), h('b', {}, c.name), h('small', {}, `${s.name} · ${c.localId}`), mine ? h('i', { class: 'times' }, '×' + mine) : null); }) : [h('p', { class: 'nothing' }, T.noCards)]));
       } catch { if (my === no) out.replaceChildren(h('p', { class: 'nothing' }, navigator.onLine ? T.failed : T.offline)); }
     }
