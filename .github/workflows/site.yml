@@ -37,6 +37,8 @@ jobs:
       # The card list for the scanner is made by cards.yml. Without it the app works, only the scanner waits.
       - run: gh release download scanner -p 'cards*.bin' -D binder/site || echo "::warning::no card list for the scanner yet"
         env: { GH_TOKEN: '${{ github.token }}' }
+      - run: gh release download scanner -p photos.json -D binder/site --clobber || echo "using the photo list of the repository"
+        env: { GH_TOKEN: '${{ github.token }}' }
       - run: |
           cd binder/site && v=${GITHUB_SHA::8}${GITHUB_RUN_ID: -4}
           sed -i -E "s#(href|src)=\"(style\.css|[a-z]+\.js|icon\.svg)\"#\1=\"\2?v=$v\"#g" index.html && sed -i "s#VERSION = 'dev'#VERSION = '$v'#" sw.js core.js

@@ -3,3 +3,4 @@ node_modules/
 wrangler.deploy.json
 cards.bin
 cards-ja.bin
+data/

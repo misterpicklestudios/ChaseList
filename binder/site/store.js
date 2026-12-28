@@ -25,6 +25,7 @@ const Store = (() => {
     for (const [k, v] of Object.entries(entries)) { const old = mem.get(k); if (old ? JSON.stringify(old[0]) === JSON.stringify(v) : v === null) continue; mem.set(k, [v, Math.max(now, (old?.[1] || 0) + 1)]); dirty.add(k); keys.push(k); }
     if (!keys.length) return; save(keys); tabs?.postMessage(keys.map((k) => [k, ...mem.get(k)])); tell(keys, false); push();
   }
+  const when = (k) => mem.get(k)?.[1] || 0;
   const all = (prefix) => [...mem].filter(([k, e]) => k.startsWith(prefix) && e[0] !== null).map(([k, e]) => [k.slice(prefix.length), e[0]]);
 
   // ---- live line ----
@@ -106,12 +107,12 @@ const Store = (() => {
   async function loadSet(id, step) {
     const info = await json('/api/set/' + id), n = Math.ceil(info.ids.length / PART); let done = 0;
     const parts = await Promise.all(Array.from({ length: n }, (_, i) => json(`/api/set/${id}/${i}`).then((p) => { done += p.length; step?.(done, info.ids.length); return p; })));
-    const { ids, ...rest } = info, v = { ...rest, cards: parts.flat().sort(Core.byNumber) }; keep('set:' + id, v); return v;
+    const { ids, ...rest } = info, v = { ...rest, cards: parts.flat().map((c) => ({ ...c, n: Photos.name(c.id, c.n) })).sort(Core.byNumber) }; keep('st:' + id, v); return v;
   }
   // A set from this device at once, and newer prices behind it when they are a day old
   async function setOf(id, step, renew) {
     const hit = cards.get(id); if (hit) return hit;
-    const old = await kept('set:' + id);
+    const old = await kept('st:' + id);
     if (old) { cards.set(id, old.v); if (Date.now() - old.t > FRESH && navigator.onLine) loadSet(id).then((v) => { cards.set(id, v); renew?.(v); }).catch(() => 0); return old.v; }
     const run = loadSet(id, step).then((v) => { cards.set(id, v); return v; }, (e) => { cards.delete(id); throw e; });
     cards.set(id, run); return run;
@@ -121,6 +122,6 @@ const Store = (() => {
     try { const r = (await (await fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD')).json()).rates.USD; if (r > 0.5 && r < 2) { ls.set('rate', { r, t: Date.now() }); return r; } } catch { /* offline */ }
     return old?.r || null;
   }
-  return { ls, open, get, set, all, on: (f) => { hooks.push(f); return () => { const i = hooks.indexOf(f); if (i >= 0) hooks.splice(i, 1); }; }, onStatus: (f) => { hooks.status = f; }, connect, check, goGoogle, backFromGoogle, link, join, leave, wipe, sets, setOf, rate, kept, keep, json,
+  return { ls, open, get, set, all, when, on: (f) => { hooks.push(f); return () => { const i = hooks.indexOf(f); if (i >= 0) hooks.splice(i, 1); }; }, onStatus: (f) => { hooks.status = f; }, connect, check, goGoogle, backFromGoogle, link, join, leave, wipe, sets, setOf, rate, kept, keep, json,
     get state() { return state; }, get devices() { return devices; }, get google() { return google; }, get googleReady() { return googleReady; }, get account() { return !!account; }, get waiting() { return dirty.size; } };
 })();

@@ -20,7 +20,9 @@ export async function start(port = 8791) {
     if (q.url === '/who') { let b = ''; q.on('data', (d) => { b += d; }).on('end', () => { const { ticket, verifier, app } = JSON.parse(b), ok = verifier === 'v' && app === 'binderful' && /^[0-9a-f]$/.test(ticket || ''); s.writeHead(ok ? 200 : 422, { 'content-type': 'application/json' }); s.end(ok ? JSON.stringify({ subject: ticket.repeat(64) }) : '{}'); }); return; }
     let p = decodeURIComponent(q.url.slice(1)); const ja = p.startsWith('ja/'); if (!ja) hits[p.slice(3)] = (hits[p.slice(3)] || 0) + 1; p = p.slice(3);
     let r = null; const m = p.match(/^cards\/(.*)-(\d+)$/);
-    if (ja && p === 'sets') r = [{ id: 'SV2a', name: 'ポケモンカード151', cardCount: { total: 95, official: 80 } }, { id: 'CS1a', name: 'x', cardCount: { total: 9, official: 9 } }, { id: 'S8b', name: 'VMAXクライマックス', cardCount: { total: 95, official: 80 } }];
+    if (ja && p === 'sets') r = [{ id: 'SV2a', name: 'ポケモンカード151', cardCount: { total: 95, official: 80 } }, { id: 'CS1a', name: 'x', cardCount: { total: 9, official: 9 } }, { id: 'S8b', name: 'VMAXクライマックス', cardCount: { total: 95, official: 80 } }, { id: 'XY1a', name: 'コレクションX', cardCount: { total: 60, official: 60 } }];
+    else if (ja && p === 'sets/XY1a') r = { id: 'XY1a', name: 'コレクションX', cardCount: { total: 60, official: 60 }, cards: [] };
+    else if (ja && p === 'sets/DP2') r = null;
     else if (ja && p.startsWith('sets/')) r = { id: p.slice(5), name: 'ポケモンカード151', cardCount: { total: 95, official: 80 }, cards: all.map((c, i) => ({ id: `${p.slice(5)}-${c.localId}`, localId: c.localId, name: JN[i % 10], ...(p.endsWith('2a') && { image: `https://assets.tcgdex.net/ja/SV/SV2a/${c.localId}` }) })) };
     else if (ja && m) { const c = all[+m[2] - 1]; r = c && { ...c, id: `${m[1]}-${m[2]}`, name: JN[(+m[2] - 1) % 10], image: m[1] === 'SV2a' ? `https://assets.tcgdex.net/ja/SV/SV2a/${m[2]}` : undefined, set: { id: m[1], name: 'x' } }; }
     else if (p === 'series') r = [{ id: 'sv', name: 'Scarlet & Violet' }, { id: 'tcgp', name: 'Pocket' }];

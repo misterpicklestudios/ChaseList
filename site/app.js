@@ -209,9 +209,10 @@
   }
   function photo(card, size, eager) {
     const blank = () => h('span', { class: 'blank' }, h('b', {}, card.name), card.jp ? h('span', { lang: 'ja' }, card.jp) : '', h('span', {}, T.photoless));
-    if (!card.image) return h('span', { class: 'photo' }, blank());
-    const box = h('span', { class: 'photo' });
-    box.append(h('img', { src: `${card.image}/${size}.webp`, alt: card.name, width: 245, height: 337, loading: eager ? 'eager' : 'lazy', decoding: 'async', onerror: () => box.replaceChildren(blank()) }));
+    const box = h('span', { class: 'photo' }), img = h('img', { alt: card.name, width: 245, height: 337, loading: eager ? 'eager' : 'lazy', decoding: 'async' });
+    // No photo of its own: the same card, or its English print, from the photo list
+    const other = () => Photos.ready.then(() => { const url = Photos.at(card.id, size === 'high'); img.onerror = () => box.replaceChildren(blank()); if (!url) return box.replaceChildren(blank()); img.src = url; if (!img.parentNode) box.replaceChildren(img); });
+    if (card.image) { img.onerror = other; img.src = `${card.image}/${size}.webp`; box.append(img); } else { box.append(blank()); other(); }
     return box;
   }
 
@@ -674,7 +675,7 @@
     else Lib.decodeList(m[1]).then((l) => { mine = Lib.merge(EMPTY, mine, l); saveMine(); render(); toast(T.moved); }).catch(() => {});
     return true;
   }
-  if (!arrive()) render();
+  Photos.load(); if (!arrive()) render();
   if (link().rev) pull(); else later(0);
   fetch('/api/google').then((r) => r.json()).then((r) => { googleOn = r.ready === true; if (googleOn && !store.get('google', false) && !location.hash && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input')) render(); }).catch(() => {});
   navigator.storage?.persist?.().catch?.(() => {});

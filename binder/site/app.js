@@ -21,7 +21,7 @@
   const nice = (s) => s.split(/[-_ ]/).map((w) => w && w[0].toUpperCase() + w.slice(1)).join(' ');
   const verName = (v) => [T[v.type] || nice(v.type), v.foil && (T.foils[v.foil] || nice(v.foil)), v.subtype && (T.subs[v.subtype] || nice(v.subtype)), ...v.stamp.map((s) => T.subs[s] || `${nice(s)}`)].filter(Boolean).join(' · ');
   const verShort = (v) => v.stamp.length ? '★' : v.foil ? nice(v.foil).split(' ').map((w) => w[0]).join('') + (v.foil.endsWith('ball') ? 'B' : '') : v.subtype ? (v.subtype === 'shadowless' ? 'SL' : '1') : v.type === 'reverse' ? 'R' : v.type === 'holo' ? 'H' : '';
-  const photo = (card, big) => (card.img ? `${card.img}/${big ? 'high' : 'low'}.webp` : '');
+  const photos = (card, big) => [card.img && `${card.img}/${big ? 'high' : 'low'}.webp`, Photos.at(card.id, big)].filter(Boolean);
   const art = (url) => (url ? url + '.webp' : '');
   let toastTimer; const $toast = document.getElementById('toast');
   function toast(text, act, label) { clearTimeout(toastTimer); $toast.replaceChildren(h('span', {}, text), act ? h('button', { type: 'button', onclick: () => { $toast.className = ''; act(); } }, label || T.undo) : ''); $toast.className = 'on'; toastTimer = setTimeout(() => { $toast.className = ''; }, act ? 6000 : 3200); }
@@ -31,7 +31,7 @@
   }
   function confirm(text, yes, danger) { return new Promise((ok) => { let r = false; const d = modal('ask', h('p', {}, text), h('div', { class: 'row' }, h('button', { type: 'button', class: danger ? 'danger' : 'main', onclick: () => { r = true; d.close(); } }, yes), h('button', { type: 'button', onclick: () => d.close() }, T.cancel))); d.addEventListener('close', () => ok(r)); }); }
   const icon = (d) => { const s = h('svg', { viewBox: '0 0 24 24', class: 'ico', 'aria-hidden': 'true' }); s.append(h('path', { d })); return s; };
-  const I = { shelf: 'M4 4h4v16H4zM10 4h4v16h-4zM16.2 4.8l3.8-1 3.2 15.4-3.8 1z', scan: 'M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 7h8v10H8z', find: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 21 21', you: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6.5 8-6.5s8 2.500 8 6.500' };
+  const I = { shelf: 'M4 4h4v16H4zM10 4h4v16h-4zM16.2 4.8l3.8-1 3.2 15.4-3.8 1z', scan: 'M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 7h8v10H8z', vault: 'M4 4h16v15H4zM7 19v2M17 19v2M12 8a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM12 6.500v2.500M12 14v2.500M7 11.500h2.500M14.500 11.500H17', find: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 21 21', you: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6.5 8-6.5s8 2.500 8 6.500' };
   const go = (hash) => { location.hash = hash; };
   const count = (e, n) => { // the number runs up to its new value
     const from = e._n ?? n, t0 = performance.now(); e._n = n; if (calm() || from === n) { e.textContent = money(n); return; }
@@ -45,7 +45,7 @@
   const brand = h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', width: 38, height: 38, alt: '' }), 'Binderful');
   function frame(at, cls, ...kids) {
     const tab = (id, hash) => h('a', { href: hash, class: at === id ? 'here' : '', 'aria-current': at === id ? 'page' : null }, icon(I[id]), h('span', {}, T[id]));
-    $app.replaceChildren(h('header', {}, brand, live), h('nav', {}, tab('shelf', '#/'), tab('scan', cls === 'inset' ? '#/scan/' + ls.get('last', '') : '#/scan'), tab('find', '#/find'), tab('you', '#/you')), h('main', { class: cls }, kids)); drawLive();
+    $app.replaceChildren(h('header', {}, brand, live), h('nav', {}, tab('shelf', '#/'), tab('vault', '#/vault'), tab('scan', cls === 'inset' ? '#/scan/' + ls.get('last', '') : '#/scan'), tab('find', '#/find'), tab('you', '#/you')), h('main', { class: cls }, kids)); drawLive();
   }
 
   // ---- numbers ----
@@ -53,16 +53,18 @@
   const shelf = () => [...new Set([...Store.all('b:').map(([k]) => k), ...ownSets()])].filter((id) => byId.has(id)).sort((a, b) => byId.get(b).date.localeCompare(byId.get(a).date));
   const setCards = async (id, step, renew) => { const s = await Store.setOf(id, step, renew), extra = await Promise.all(Store.all(`x:${id}|`).map(([cid]) => oneCard(cid).catch(() => null))); return { ...s, cards: s.cards.concat(extra.filter(Boolean)) }; };
   async function oneCard(id) {
-    const s = await Store.kept('set:' + Core.setIdOf(id)), hit = s?.v.cards.find((c) => c.id === id); if (hit) return hit;
-    const k = await Store.kept('card:' + id); if (k && Date.now() - k.t < 864e5) return k.v;
-    const c = Core.trim(((c) => (JA.is(id) ? JA.card(c) : c))(await Store.json(JA.url(id, 'cards')))); Store.keep('card:' + id, c); return c;
+    const s = await Store.kept('st:' + Core.setIdOf(id)), hit = s?.v.cards.find((c) => c.id === id); if (hit) return hit;
+    const k = await Store.kept('cd:' + id); if (k && Date.now() - k.t < 864e5) return k.v;
+    const c = Core.trim(((c) => (JA.is(id) ? JA.card(c) : c))(await Store.json(JA.url(id, 'cards')))); c.n = Photos.name(id, c.n); Store.keep('cd:' + id, c); return c;
   }
 
   // ---- shelf ----
-  const LOGO = (s) => { const e = h('span', { class: 'logo' }, s.logo ? h('img', { src: art(s.logo), alt: s.name, loading: 'lazy', onerror: () => e.replaceChildren(s.name) }) : s.name); return e; };
+  const LOGO = (s) => { const urls = [art(s.logo), Photos.logo(s.id)].filter(Boolean), e = h('span', { class: 'logo' }, urls.length ? h('img', { src: urls.shift(), alt: s.name, loading: 'lazy', onerror: (x) => { if (urls.length) x.target.src = urls.shift(); else e.replaceChildren(s.name); } }) : s.name); return e; };
+  // Japanese sets have no logo: their finest card looks out of the cover
+  const FRONT = (s) => { const url = Photos.cover(s.id); return url ? [h('span', { class: 'front' }, h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async', onerror: (x) => x.target.parentNode.remove() })), h('span', { class: 'logo low' }, s.name)] : LOGO(s); };
   const hue = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
-  const bars = () => LEVELS.map((l) => h('span', { class: 'bar ' + l }, h('em', {}, T[l + 'S']), h('i', {}, h('u')), h('b', {}, '')));
-  function setBars(box, cards) { LEVELS.forEach((l, i) => { const p = Core.percent(Core.progress(cards, l, have, cur(), rate)), b = box[i]; b.querySelector('u').style.width = p + '%'; b.querySelector('b').textContent = p + '%'; b.classList.toggle('full', p === 100); }); }
+  const bars = (id) => { const l = LEVELS.includes(Store.get('b:' + id)) ? Store.get('b:' + id) : 'set'; return h('span', { class: 'bar ' + l, 'data-l': l }, h('em', {}, T[l + 'S']), h('b', {}, ''), h('i', {}, h('u'))); };
+  function setBars(b, cards) { const r = Core.progress(cards, b.dataset.l, have, cur(), rate), p = Core.percent(r); b.querySelector('u').style.width = p + '%'; b.querySelector('b').textContent = `${r.got}/${r.total}`; b.classList.toggle('full', p === 100); }
   function shelfScreen() {
     const ids = shelf();
     if (!ids.length) {
@@ -71,7 +73,7 @@
         h('div', { class: 'demo', 'aria-hidden': 'true' }, h('div', { class: 'rings' }, h('i'), h('i'), h('i')), h('div', { class: 'page' }, demo.map((c, i) => h('span', { class: 'pocket' + (c ? ' in' : ''), style: `--d:${i * 0.12 + 0.3}s` }, c && h('i', { style: `background:${c}` }), h('small', {}, String(i + 1).padStart(3, '0')))))), foot());
     }
     const sum = h('strong', { class: 'sum' }, '…'), meta = h('p', {}, ''), graph = h('div', { class: 'graph' }), top = h('section', { class: 'top', hidden: true }), grid = h('div', { class: 'shelf' });
-    const tiles = new Map(ids.map((id) => { const s = byId.get(id), b = bars(), v = h('span', { class: 'val' }, ''); return [id, { b, v, el: h('a', { class: 'binder', href: '#/set/' + id, style: `--h:${hue(id)}` }, h('span', { class: 'cover' }, h('span', { class: 'spine' }), LOGO(s), JA.is(id) && h('span', { class: 'jp', title: T.langJa }, JA.bare(id))), h('span', { class: 'under' }, h('b', { class: 'name' }, s.name), v, b)) }]; }));
+    const tiles = new Map(ids.map((id) => { const s = byId.get(id), b = bars(id), v = h('span', { class: 'val' }, ''); return [id, { b, v, el: h('a', { class: 'binder', href: '#/set/' + id, style: `--h:${hue(id)}` }, h('span', { class: 'cover' }, h('span', { class: 'spine' }), FRONT(s), JA.is(id) && h('span', { class: 'jp', title: T.langJa }, JA.bare(id))), h('span', { class: 'under' }, h('b', { class: 'name' }, s.name), v, b)) }]; }));
     grid.append(...[...tiles.values()].map((t) => t.el), h('a', { class: 'binder new', href: '#/sets' }, h('span', { class: 'cover' }, h('span', { class: 'plus' }, '+')), h('span', { class: 'under' }, h('b', { class: 'name' }, T.newBinder))));
     frame('shelf', 'home', h('section', { class: 'worth' }, h('div', {}, h('h1', {}, T.total), sum, meta), graph), grid, top, foot());
     let run = 0;
@@ -101,6 +103,39 @@
     box.replaceChildren(s, h('small', { class: d >= 0 ? 'up' : 'down' }, `${d >= 0 ? '+' : '−'}${money(Math.abs(d))} ${T.sinceD(new Date(x0).toLocaleDateString(lang, { day: 'numeric', month: 'short' }))}`));
   }
 
+  // ---- the vault: every card you own ----
+  function vaultScreen() {
+    const opt = { sort: 'new', copies: false, double: false, set: '', ...ls.get('vault', {}) }, keepOpt = () => ls.set('vault', { sort: opt.sort, copies: opt.copies }); opt.double = false; opt.set = '';
+    if (!Store.all('c:').length) { screen = { change: () => route() }; return frame('vault', 'vaultbox', h('div', { class: 'novault' }, door(), h('h1', {}, T.vaultE), h('p', {}, T.vaultEP), h('div', { class: 'row' }, h('a', { class: 'btn main', href: '#/sets' }, T.startSet), h('a', { class: 'btn', href: '#/scan' }, T.startScan)))); }
+    const sum = h('strong', { class: 'sum' }, '…'), facts = h('p', { class: 'facts' }), list = h('div', { class: 'flat vaultgrid' }), more = h('div', { class: 'more-row' }), q = h('input', { type: 'search', placeholder: T.findIn, 'aria-label': T.findIn, oninput: () => { clearTimeout(q.t); q.t = setTimeout(() => draw(true), 160); } }), tools = h('div', { class: 'tools' });
+    frame('vault', 'vaultbox', h('section', { class: 'vaulthead' }, door(), h('div', {}, h('h1', {}, T.vaultT), sum, facts)), h('div', { class: 'vaulttools' }, q, tools), list, more);
+    const my = (screen = {}); let all = [], size = 0, shown = 0;
+    const read = async () => {
+      const ids = ownSets().filter((id) => byId.has(id)), got = await Promise.all(ids.map((id) => setCards(id).catch(() => null))); if (screen !== my) return;
+      all = []; const seen = new Set();
+      ids.forEach((id, i) => (got[i]?.cards || []).forEach((c, at) => { if (seen.has(c.id)) return; seen.add(c.id); for (const v of Core.versions(c)) { const n = Core.count(have, c, v); if (n) all.push({ c, v, n, id, at, p: priceOf(v)?.amount || 0, t: Store.when(`c:${c.id}|${v.key}`) }); } }));
+      const cards = all.reduce((n, x) => n + x.n, 0), spare = all.reduce((n, x) => n + x.n - 1, 0), fact = (n, l) => h('span', {}, h('b', {}, n), ' ' + l);
+      count(sum, all.reduce((n, x) => n + x.n * x.p, 0)); put(facts, fact(cards, T.cardsL), fact(all.length, T.diffL), spare ? fact(spare, T.spareL) : null, spare ? fact(money(all.reduce((n, x) => n + (x.n - 1) * x.p, 0)), T.spareV) : null);
+      if (opt.set && !ids.includes(opt.set)) opt.set = ''; if (!spare) opt.double = false;
+      put(tools, h('select', { 'aria-label': T.set, onchange: (e) => { opt.set = e.target.value; draw(true); } }, h('option', { value: '' }, T.allSets), ids.map((id) => h('option', { value: id, selected: id === opt.set }, byId.get(id).name + (JA.is(id) ? ' (JP)' : '')))),
+        h('select', { 'aria-label': T.sortBy, onchange: (e) => { opt.sort = e.target.value; keepOpt(); draw(true); } }, Object.entries(T.sorts).map(([k, l]) => h('option', { value: k, selected: k === opt.sort }, l))),
+        spare ? h('button', { type: 'button', class: 'toggle', 'aria-pressed': opt.double, onclick: (e) => { opt.double = !opt.double; e.currentTarget.setAttribute('aria-pressed', opt.double); draw(true); } }, T.onlyDouble) : null,
+        spare ? h('div', { class: 'seg' }, [[false, T.stacks], [true, T.copies]].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': v === opt.copies, onclick: (e) => { opt.copies = v; keepOpt(); for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget); draw(true); } }, l))) : null);
+      draw(false);
+    };
+    const order = { new: (a, b) => b.t - a.t, worth: (a, b) => b.p - a.p, name: (a, b) => a.c.n.localeCompare(b.c.n), many: (a, b) => b.n - a.n, set: () => 0 };
+    const tile = (x, i, fresh) => h('button', { type: 'button', class: `cell vcard ${!opt.copies && x.n > 1 ? 'stack' + (x.n > 2 ? ' tall' : '') : ''}${fresh ? ' deal' : ''}`, style: fresh ? `--i:${Math.min(i, 24)}` : null, 'data-k': `${x.c.id}|${x.v.key}`, 'aria-label': `${x.c.n}, ${verName(x.v)}, ${T.haveAlready(x.n)}`, onclick: () => sheet(x.c) },
+      h('span', { class: 'pile' }, face(x.c, x.v), !opt.copies && x.n > 1 ? h('i', { class: 'times' }, '×' + x.n) : null, x.v.type !== 'normal' || x.v.foil || x.v.stamp.length || x.v.subtype ? h('i', { class: 'tag ' + (x.v.stamp.length || x.v.foil || x.v.subtype ? 'special' : x.v.type), title: verName(x.v) }, verShort(x.v)) : null), h('b', {}, x.c.n), h('small', {}, `${byId.get(x.id).name} · ${x.c.l}`), h('small', { class: 'val' }, showPrice(x.v) + (!opt.copies && x.n > 1 && x.p ? ` · ${money(x.p * x.n)}` : '')));
+    function draw(fresh) {
+      const w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); let some = all.filter((x) => (!opt.set || x.id === opt.set) && (!opt.double || x.n > 1) && w.every((k) => `${x.c.n} ${x.c.j || ''} ${x.c.l} ${byId.get(x.id).name} ${verName(x.v)}`.toLowerCase().includes(k)));
+      some.sort((a, b) => order[opt.sort](a, b) || byId.get(b.id).date.localeCompare(byId.get(a.id).date) || a.at - b.at); if (opt.copies) some = some.flatMap((x) => Array.from({ length: Math.min(x.n, 60) }, () => x));
+      const first = !shown; if (fresh || !shown) shown = 120; size = some.length; put(list, some.length ? some.slice(0, shown).map((x, i) => tile(x, i, fresh || first)) : h('p', { class: 'nothing' }, T.noCards));
+      put(more, size > shown ? h('button', { type: 'button', onclick: () => { const from = shown; shown += 240; list.append(...some.slice(from, shown).map((x, i) => tile(x, i, true))); size > shown ? 0 : more.replaceChildren(); more.firstChild && (more.firstChild.textContent = T.moreN(size - shown)); } }, T.moreN(size - shown)) : null);
+    }
+    my.change = (keys) => { if (keys.some((k) => /^(c:|x:|s:cur)/.test(k))) read(); }; read();
+  }
+  const door = () => { const s = h('svg', { viewBox: '0 0 120 120', class: 'door', 'aria-hidden': 'true' }); s.innerHTML = '<rect class="d1" x="4" y="4" width="112" height="112" rx="18"/><circle class="d2" cx="60" cy="60" r="42"/><g class="wheel"><path d="M60 26v68M26 60h68M36 36l48 48M84 36 36 84"/><circle cx="60" cy="60" r="21"/><circle class="hub" cx="60" cy="60" r="7"/></g><g class="bolts"><circle cx="18" cy="18" r="3.500"/><circle cx="102" cy="18" r="3.500"/><circle cx="18" cy="102" r="3.500"/><circle cx="102" cy="102" r="3.500"/></g>'; return s; };
+
   // ---- choosing a set ----
   const langSeg = (ja, on) => h('div', { class: 'seg' }, [[false, T.langEn], [true, T.langJa]].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': v === ja, onclick: () => on(v) }, l)));
   function setsScreen() {
@@ -108,17 +143,17 @@
     const draw = () => {
       const ja = ls.get('ja', false); put(tabs, langSeg(ja, (v) => { ls.set('ja', v); draw(); })); note.textContent = ja ? T.jaNote : '';
       const w = q.value.trim().toLowerCase(), hit = sets.filter((s) => JA.is(s.id) === ja && (!w || (s.name + ' ' + JA.bare(s.id) + ' ' + s.serie + ' ' + (s.jp || '')).toLowerCase().includes(w))), groups = new Map(); [...hit].sort((a, b) => b.date.localeCompare(a.date)).forEach((s) => groups.set(s.serie, [...(groups.get(s.serie) || []), s]));
-      list.replaceChildren(...[...groups].map(([name, some]) => h('section', {}, h('h2', {}, name.replace('Japanese: ', '')), h('div', { class: 'setgrid' }, some.map((s) => h('button', { type: 'button', class: 'settile', style: `--h:${hue(s.id)}`, onclick: () => { Store.set({ ['b:' + s.id]: Store.get('b:' + s.id) || 'set' }); go('#/set/' + s.id); } }, LOGO(s), h('b', {}, s.jp ? s.jp : s.name), h('small', {}, mine.has(s.id) ? T.onShelf : `${JA.is(s.id) ? JA.bare(s.id) + ' · ' : ''}${T.cardsN(s.total)}${JA.is(s.id) && s.date < '2099' ? ' · ' + s.date.slice(0, 4) : ''}`)))))), hit.length ? '' : h('p', { class: 'nothing' }, T.noSets));
+      list.replaceChildren(...[...groups].map(([name, some]) => h('section', {}, h('h2', {}, name.replace('Japanese: ', '')), h('div', { class: 'setgrid' }, some.map((s) => h('button', { type: 'button', class: 'settile', style: `--h:${hue(s.id)}`, onclick: () => { Store.set({ ['b:' + s.id]: Store.get('b:' + s.id) || 'set' }); go('#/set/' + s.id); } }, h('span', { class: 'tilepic' + (Photos.cover(s.id) ? ' art' : '') }, Photos.cover(s.id) ? h('img', { src: Photos.cover(s.id), alt: '', loading: 'lazy', decoding: 'async', onerror: (x) => x.target.remove() }) : LOGO(s)), h('b', {}, s.name), h('small', {}, mine.has(s.id) ? T.onShelf : `${JA.is(s.id) ? JA.bare(s.id) + ' · ' : ''}${T.cardsN(s.total)}${JA.is(s.id) && s.date < '2099' ? ' · ' + s.date.slice(0, 4) : ''}`)))))), hit.length ? '' : h('p', { class: 'nothing' }, T.noSets));
     };
     frame('shelf', 'sets', h('div', { class: 'head' }, h('h1', {}, T.pickSet), tabs, q), note, list); draw(); screen = {};
   }
 
   // ---- a card in a sleeve ----
-  const face = (c, v, big) => { const url = photo(c, big), e = h('span', { class: `face ${v ? v.type : ''} ${v?.foil ? 'foil' : ''}` }, url ? h('img', { src: url, alt: '', loading: 'lazy', draggable: 'false', onerror: (x) => x.target.replaceWith(blank(c)) }) : blank(c)); return e; };
-  const blank = (c) => h('span', { class: 'blank' }, h('b', {}, c.n), c.j ? h('small', { lang: 'ja' }, c.j) : null, h('small', {}, c.l));
+  const face = (c, v, big) => { const urls = photos(c, big), e = h('span', { class: `face ${v ? v.type : ''} ${v?.foil ? 'foil' : ''}` }, urls.length ? h('img', { src: urls.shift(), alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', onload: (x) => x.target.classList.add('ok'), onerror: (x) => { if (urls.length) x.target.src = urls.shift(); else x.target.replaceWith(blank(c)); } }) : blank(c)); return e; };
+  const blank = (c) => h('span', { class: 'blank' }, h('b', {}, /^#\d+$/.test(c.n) ? '' : c.n), c.j ? h('small', { lang: 'ja' }, c.j) : null, h('small', {}, c.l));
   function pocketEl(p, act) {
     const n = Core.inPocket(have, p), v = Core.shown(have, p, cur(), rate), short = p.ver || n ? verShort(v) : '', label = `${p.card.l} ${p.card.n}, ${verName(v)}, ${n ? T.haveAlready(n) : T.missing}`;
-    const e = h('button', { type: 'button', class: `pocket ${n ? 'in' : 'out'}${p.card.img ? '' : ' bare'}`, 'data-id': p.id, 'aria-label': label, title: `${p.card.n} · ${verName(v)} · ${showPrice(v)}` }, face(p.card, v), n ? null : h('span', { class: 'gap' }, h('b', {}, p.card.l), h('small', {}, showPrice(v))), short && h('i', { class: 'tag ' + (v.stamp.length || v.foil || v.subtype ? 'special' : v.type), title: verName(v) }, short), n > 1 && h('i', { class: 'times' }, '×' + n), h('span', { class: 'gloss' }));
+    const e = h('button', { type: 'button', class: `pocket ${n ? 'in' : 'out'}${photos(p.card).length ? '' : ' bare'}`, 'data-id': p.id, 'aria-label': label, title: `${p.card.n} · ${verName(v)} · ${showPrice(v)}` }, face(p.card, v), n ? null : h('span', { class: 'gap' }, h('b', {}, p.card.l), h('small', {}, showPrice(v))), short && h('i', { class: 'tag ' + (v.stamp.length || v.foil || v.subtype ? 'special' : v.type), title: verName(v) }, short), n > 1 && h('i', { class: 'times' }, '×' + n), h('span', { class: 'gloss' }));
     let hold = 0, held = false;
     e.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; navigator.vibrate?.(15); sheet(p.card, act.set); }, 480); });
     for (const t of ['pointerup', 'pointerleave', 'pointercancel']) e.addEventListener(t, () => clearTimeout(hold));
@@ -137,7 +172,7 @@
         return h('div', { class: `ver ${n ? 'got' : ''}`, onpointerenter: () => { if (seen !== v) { seen = v; pic.replaceChildren(face(c, seen, true)); } } }, h('span', { class: 'vn' }, h('b', {}, verName(v)), h('small', {}, showPrice(v), h('em', { class: v.grand ? 'grand' : 'master' }, v.grand ? T.grandS : T.masterS))), h('span', { class: 'qty' }, h('button', { type: 'button', 'aria-label': `${T.less}: ${verName(v)}`, disabled: !n, onclick: () => set(n - 1) }, '−'), h('output', {}, n), h('button', { type: 'button', class: 'main', 'aria-label': `${T.add}: ${verName(v)}`, onclick: () => set(n + 1) }, '+')));
       }));
     };
-    const cm = (c.v.find((x) => x.cm) || {}).cm, d = modal('card', pic, h('div', { class: 'info' }, h('h2', {}, c.n), c.j ? h('p', { lang: 'ja', class: 'jname' }, c.j) : null, h('p', { class: 'where' }, `${s ? s.name + (JA.is(s.id) ? ` (${T.langJa})` : '') : ''} · ${c.l}${s?.official ? '/' + s.official : ''}${c.r && c.r !== 'None' ? ' · ' + c.r : ''}`), h('h3', {}, T.versions), rows,
+    const cm = (c.v.find((x) => x.cm) || {}).cm, d = modal('card', pic, h('div', { class: 'info' }, h('h2', {}, c.n), c.j ? h('p', { lang: 'ja', class: 'jname' }, c.j) : null, h('p', { class: 'where' }, `${s ? s.name + (JA.is(s.id) ? ` (${T.langJa})` : '') : ''} · ${c.l}${s?.official ? '/' + s.official : ''}${c.r && c.r !== 'None' ? ' · ' + c.r : ''}`), h('h3', {}, T.versions), rows, !c.img && Photos.of(c.id) && Photos.of(c.id).kind !== 'same' ? h('p', { class: 'print' }, Photos.of(c.id).kind === 'en' ? T.printEn : T.printOther) : null,
       h('div', { class: 'row small' }, inSet !== Core.setIdOf(c.id) && s ? h('button', { type: 'button', onclick: () => { d.close(); go('#/set/' + s.id); } }, T.openBinder) : null, cm ? h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${cm}` }, T.openCm) : null)));
     const off = Store.on((keys) => { if (keys.some((k) => k.startsWith(`c:${c.id}|`))) draw(); }); d.addEventListener('close', off);
     pic.addEventListener('pointermove', (e) => { const r = pic.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; pic.style.cssText = `--rx:${(0.5 - y) * 16}deg;--ry:${(x - 0.5) * 20}deg;--mx:${x * 100}%;--my:${y * 100}%`; }); pic.addEventListener('pointerleave', () => { pic.style.cssText = ''; });
@@ -150,7 +185,7 @@
     ls.set('last', id); let level = Store.get('b:' + id) || 'set', view = ls.get('view', 'book'), order = ls.get('order', 'side'), only = 'all', page = ls.get('page:' + id, 0), cards = null, pk = [], done = {};
     if (!LEVELS.includes(level)) level = 'set';
     const box = h('div', { class: 'stage' }, h('div', { class: 'wait' }, h('span', { class: 'shuffle' }, h('i'), h('i'), h('i')), h('p', {}, T.loading))), stat = h('div', { class: 'stats' }), tabs = h('div', { class: 'levels', role: 'tablist' }), hint = h('p', { class: 'hint' }), tools = h('div', { class: 'tools' });
-    frame('shelf', 'inset', h('div', { class: 'sethead', style: `--h:${hue(id)}` }, h('a', { class: 'btn round', href: '#/', 'aria-label': T.back }, '‹'), LOGO(s), h('h1', { class: s.logo ? 'hide' : '' }, s.logo || !JA.is(id) ? s.name : JA.bare(id)), JA.is(id) && h('span', { class: 'jp plain' }, T.langJa), stat), tabs, hint, tools, box);
+    frame('shelf', 'inset', h('div', { class: 'sethead', style: `--h:${hue(id)}` }, h('a', { class: 'btn round', href: '#/', 'aria-label': T.back }, '‹'), JA.is(id) ? null : LOGO(s), h('h1', { class: JA.is(id) ? '' : 'hide' }, s.name), JA.is(id) && h('span', { class: 'jp plain' }, `${JA.bare(id)} · ${T.langJa}`), stat), tabs, hint, tools, box);
     const my = (screen = {});
     try { const got = await setCards(id, (a, b) => { const p = box.querySelector('p'); if (p) p.textContent = T.gettingN(a, b); }, () => { if (screen === my) setCards(id).then((x) => { cards = x.cards; draw(); }); }); if (screen !== my) return; cards = got.cards; }
     catch { if (screen === my) box.replaceChildren(h('div', { class: 'wait' }, h('p', {}, navigator.onLine ? T.failed : T.offline), h('button', { type: 'button', class: 'main', onclick: route }, T.again))); return; }
@@ -159,7 +194,7 @@
     const numbers = (celebrate) => {
       const all = Object.fromEntries(LEVELS.map((l) => [l, Core.progress(cards, l, have, cur(), rate)])), r = all[level];
       tabs.replaceChildren(...LEVELS.map((l) => h('button', { type: 'button', role: 'tab', 'aria-selected': l === level, class: `${l} ${Core.percent(all[l]) === 100 ? 'full' : ''}`, onclick: () => { level = l; page = 0; Store.set({ ['b:' + id]: l }); draw(); } }, h('span', {}, wide() ? T[l] : T[l + 'S']), h('b', {}, `${all[l].got}/${all[l].total}`), h('i', {}, h('u', { style: `width:${Core.percent(all[l])}%` })))));
-      hint.textContent = T[level + 'I'];
+      hint.textContent = cards.length && /^#\d+$/.test(cards[0].n) ? T.bareSet : T[level + 'I'];
       stat.replaceChildren(h('span', {}, h('small', {}, T.have), h('b', {}, Core.percent(r) + '%')), h('span', {}, h('small', {}, T.worth), h('b', {}, money(r.value))), r.got === r.total ? h('span', { class: 'won' }, h('small', {}, T[level]), h('b', {}, T.complete)) : h('span', {}, h('small', {}, `${T.need} · ${T.needN(r.total - r.got)}`), h('b', { title: r.unknown ? T.unknownN(r.unknown) : null }, money(r.need) + (r.unknown ? ' +' : ''))));
       for (const l of LEVELS) { const full = Core.percent(all[l]) === 100; if (celebrate && full && done[l] === false) party(T.completeL(T[l])); done[l] = full; }
     };
@@ -256,7 +291,7 @@
       const ja = ls.get('ja', false), jn = ja && name ? JA.ask(name) : null; if (ja && name && !jn) return out.replaceChildren(h('p', { class: 'nothing' }, T.noCards));
       try {
         let r = await Store.json(`https://api.tcgdex.net/v2/${ja ? 'ja' : 'en'}/cards?${name ? 'name=' + encodeURIComponent(ja ? jn.jp : name) : ''}${num ? `${name ? '&' : ''}localId=${encodeURIComponent(Core.bare(num).match(/^([A-Z]*)/)[0] ? num.toUpperCase() : Core.bare(num))}` : ''}`); if (my !== no) return;
-        if (ja) r = r.filter((c) => !JA.skip(Core.setIdOf(c.id)) && (!jn || JA.fits(c, jn.rest))).map(JA.card);
+        if (ja) r = r.filter((c) => !JA.skip(Core.setIdOf(c.id)) && (!jn || JA.fits(c, jn.rest))).map(JA.card).map((c) => ({ ...c, name: Photos.name(c.id, c.name) }));
         r = r.filter((c) => byId.has(Core.setIdOf(c.id)) && (!num || Core.bare(c.localId) === Core.bare(num))); const date = (c) => byId.get(Core.setIdOf(c.id)).date; const total = +(w.match(/\/[A-Za-z]*(\d+)$/) || [])[1] || 0, low = name.toLowerCase();
         // The set with that many cards first, then the exact name, then names that start with it as a whole word, and the newest first
         const rank = (c) => { const n = c.name.toLowerCase(); return (total && byId.get(Core.setIdOf(c.id)).official !== total ? 10 : 0) + (!low || n === low ? 0 : n.startsWith(low + ' ') || n.startsWith(low + '-') ? 1 : n.split(/[ -]/).includes(low) ? 2 : 3); };
@@ -359,9 +394,11 @@
   }
 
   // ---- start ----
+  // One screen glides into the next where the browser can do that. Only for going somewhere yourself: what opens on top of a screen may not be closed by it
+  function glide() { if (!document.startViewTransition || calm() || document.hidden) return route(); const t = document.startViewTransition(route); t.finished.catch(() => 0); t.ready.catch(() => 0); }
   function route() {
     screen?.leave?.(); screen = null; document.querySelectorAll('dialog[open]').forEach((d) => d.close()); const [, a, b] = location.hash.split('/');
-    if (a === 'set' && b) binderScreen(decodeURIComponent(b)); else if (a === 'sets') setsScreen(); else if (a === 'scan') scanScreen(b && decodeURIComponent(b)); else if (a === 'find') findScreen(); else if (a === 'you') youScreen(); else shelfScreen(); scrollTo(0, 0);
+    if (a === 'set' && b) binderScreen(decodeURIComponent(b)); else if (a === 'sets') setsScreen(); else if (a === 'vault') vaultScreen(); else if (a === 'scan') scanScreen(b && decodeURIComponent(b)); else if (a === 'find') findScreen(); else if (a === 'you') youScreen(); else shelfScreen(); scrollTo(0, 0);
   }
   async function arrive() {
     const j = location.hash.match(/^#join=([\w]{8})$/), g = location.hash.match(/^#login=([\w-]{10,100})$/); if (!j && !g) return false; history.replaceState(null, '', '/#/you'); route();
@@ -370,12 +407,12 @@
   }
   let first = true;
   Store.on((keys, remote) => { if (!first) screen?.change?.(keys, remote); });
-  addEventListener('hashchange', async () => { if (!(await arrive())) route(); }); addEventListener('keydown', (e) => screen?.key?.(e)); addEventListener('resize', () => screen?.resize?.());
+  addEventListener('hashchange', async () => { if (!(await arrive())) glide(); }); addEventListener('keydown', (e) => screen?.key?.(e)); addEventListener('resize', () => screen?.resize?.());
   addEventListener('click', (e) => document.querySelectorAll('details.more[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }));
   (async () => {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => 0);
     await Store.open(); frame('shelf', '', h('div', { class: 'wait' }, h('span', { class: 'shuffle' }, h('i'), h('i'), h('i'))));
-    const load = async () => { [sets, rate] = await Promise.all([Store.sets(), Store.rate()]); byId = new Map(sets.map((s) => [s.id, s])); };
+    const load = async () => { [sets, rate] = await Promise.all([Store.sets(), Store.rate(), Photos.load()]); byId = new Map(sets.map((s) => [s.id, s])); };
     try { await load(); } catch { $app.querySelector('main').replaceChildren(h('div', { class: 'wait' }, h('p', {}, navigator.onLine ? T.failed : T.offline), h('button', { type: 'button', class: 'main', onclick: () => location.reload() }, T.again))); Store.check(); return; }
     first = false; if (!(await arrive())) { route(); Store.check(); } else if (!/login/.test(location.hash)) Store.check();
   })();

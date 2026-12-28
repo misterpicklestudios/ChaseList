@@ -28,7 +28,9 @@ try {
   S.state.down = true; assert.equal((await x.call('GET', '/api/set/sv08/0')).s, 502); S.state.down = false; assert.equal((await x.call('GET', '/api/set/sv08/0')).s, 200, 'a failure is not remembered');
 
   // Japanese
-  const js = (await x.call('GET', '/api/sets?of=ja')).b; assert.deepEqual(js.map((s) => [s.id, s.name]), [['ja.S8b', 'VMAX Climax'], ['ja.SV2a', 'Pokémon Card 151']]);
+  const js = (await x.call('GET', '/api/sets?of=ja')).b; assert.deepEqual(js.filter((s) => !/^ja\.(DP|Pt|XY)/.test(s.id)).map((s) => [s.id, s.name]), [['ja.S8b', 'VMAX Climax'], ['ja.SV2a', 'Pokémon Card 151']]);
+  // sets without a list of cards: numbered pockets
+  for (const [id, n] of [['ja.XY1a', 60], ['ja.DP2', 123]]) { const b = (await x.call('GET', '/api/set/' + id)).b; assert.equal(b.ids.length, n); assert.deepEqual(b.ids[4].slice(0, 3), [id + '-005', '#005', '005']); const c = (await x.call('GET', `/api/set/${id}/1`)).b; assert.equal(c.length, Math.min(40, n - 40)); assert.equal(c[0].n, '#041'); }
   const jl = (await x.call('GET', '/api/set/ja.SV2a')).b; assert.deepEqual(jl.ids[4], ['ja.SV2a-005', 'Charizard ex', '005', 'https://assets.tcgdex.net/ja/SV/SV2a/005', 'リザードンex']);
   const jp = (await x.call('GET', '/api/set/ja.SV2a/0')).b; assert.equal(jp[0].id, 'ja.SV2a-001'); assert.equal(jp[4].j, 'リザードンex'); assert.ok(jp[0].v.some((v) => v.foil === 'masterball'));
   for (const p of ['/api/set/ja.CS1a', '/api/set/SV2a', '/api/set/ja.nope']) assert.equal((await x.call('GET', p)).s, 404, p);

@@ -28,3 +28,7 @@ PriceCharting only allows showing its prices in an app with a commercial licence
 - `old/` is what the first address (GitHub Pages) shows: it sends people and their list on.
 
 Tests: `cd server && npm test`, `python3 test/online.py` (two devices and a buyer).
+
+## Photos for cards without one
+
+`photos.js` and `photos.json` (the same in `site/` and `binder/site/`) say which other print shows the same drawing when TCGdex has no photo. Made by `binder/photos/make.py` from two open databases; the weekly `cards.yml` refreshes the list for Binderful. Only addresses are kept, no pictures.
