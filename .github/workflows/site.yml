@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node --test test/lib.test.js
+      - run: node --test test/lib.test.js test/ja.test.js
       - run: npm ci --no-audit --no-fund
         working-directory: server
       - run: npm test
@@ -35,7 +35,7 @@ jobs:
       - run: npm ci --no-audit --no-fund && npm test
         working-directory: binder/server
       # The card list for the scanner is made by cards.yml. Without it the app works, only the scanner waits.
-      - run: gh release download scanner -p cards.bin -D binder/site || echo "::warning::no card list for the scanner yet"
+      - run: gh release download scanner -p 'cards*.bin' -D binder/site || echo "::warning::no card list for the scanner yet"
         env: { GH_TOKEN: '${{ github.token }}' }
       - run: |
           cd binder/site && v=${GITHUB_SHA::8}${GITHUB_RUN_ID: -4}

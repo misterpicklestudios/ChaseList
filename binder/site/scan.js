@@ -1,20 +1,21 @@
 // The camera and the photo picker around the card finder.
 const Scan = (() => {
   'use strict';
-  let worker = null, info = null, waiting = null, no = 0; const asks = new Map();
+  // One list of cards for English and one for Japanese, each with its own worker
+  const lists = {}; let worker = null, info = null, no = 0; const asks = new Map(); let asked = '';
   // The list of all cards comes once and is kept; a newer one follows quietly
-  async function start() {
-    if (info) return info; if (waiting) return waiting;
-    return (waiting = (async () => {
-      const kept = await Store.kept('scanlist'), old = kept?.v; let bytes = old;
-      const load = async () => { const r = await fetch('/cards.bin', { cache: 'no-cache' }); if (!r.ok || !/octet|binary|bin/.test(r.headers.get('content-type') || 'binary')) throw new Error('none'); const b = await r.arrayBuffer(); if (new DataView(b).getUint32(0) !== 0x424e4452) throw new Error('none'); Store.keep('scanlist', b); return b; };
+  async function start(ja) {
+    const L = (lists[ja ? 'ja' : 'en'] ||= {}), file = ja ? 'cards-ja.bin' : 'cards.bin', name = ja ? 'scanlist-ja' : 'scanlist'; asked = file; await (L.wait ||= (async () => {
+      const kept = await Store.kept(name), old = kept?.v; let bytes = old;
+      const load = async () => { const r = await fetch('/' + file, { cache: 'no-cache' }); if (!r.ok || !/octet|binary|bin/.test(r.headers.get('content-type') || 'binary')) throw new Error('none'); const b = await r.arrayBuffer(); if (new DataView(b).getUint32(0) !== 0x424e4452) throw new Error('none'); Store.keep(name, b); return b; };
       if (!old) bytes = await load(); else if (Date.now() - kept.t > 6048e5) load().catch(() => 0);
-      worker = new Worker('seeworker.js?v=' + Core.VERSION);
-      return await new Promise((ok, fail) => {
-        worker.onmessage = (e) => { const m = e.data; if (m.ready) ok((info = m)); else if (m.error && !m.seen) fail(new Error(m.error)); else { asks.get(m.seen)?.(m); asks.delete(m.seen); } };
+      const worker = (L.worker = new Worker('seeworker.js?v=' + Core.VERSION));
+      await new Promise((ok, fail) => {
+        worker.onmessage = (e) => { const m = e.data; if (m.ready) ok((L.info = m)); else if (m.error && !m.seen) fail(new Error(m.error)); else { asks.get(m.seen)?.(m); asks.delete(m.seen); } };
         worker.onerror = fail; worker.postMessage({ list: bytes });
       });
-    })().catch((e) => { waiting = null; throw e; }));
+    })().catch((e) => { L.wait = null; throw e; }));
+    if (asked === file) { worker = L.worker; info = L.info; } return L.info; // the last one asked for is the one in use
   }
   const look = (img, frame, set) => new Promise((ok) => { asks.set(++no, ok); worker.postMessage({ img: { data: img.data, width: img.width, height: img.height }, frame, set, no }, [img.data.buffer]); });
 

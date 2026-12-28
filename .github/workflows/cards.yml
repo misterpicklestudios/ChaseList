@@ -1,6 +1,6 @@
 name: card list for the scanner
 # Every Monday: cards of new sets become recognisable without anybody doing anything
-on: { schedule: [{ cron: '17 3 * * 1' }], workflow_dispatch: , push: { branches: [main], paths: ['binder/scan/**', 'binder/site/see.js', '.github/workflows/cards.yml'] } }
+on: { schedule: [{ cron: '17 3 * * 1' }], workflow_dispatch: , push: { branches: [main], paths: ['binder/scan/**', 'binder/site/see.js', 'binder/site/ja.js', '.github/workflows/cards.yml'] } }
 permissions: { contents: write, actions: write }
 concurrency: { group: cards, cancel-in-progress: true }
 jobs:
@@ -13,10 +13,10 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/cache@v4
         with: { path: pictures, key: 'pictures-${{ github.run_id }}', restore-keys: pictures- }
-      - run: npm install --no-audit --no-fund && node build.mjs ../../pictures cards.bin
+      - run: npm install --no-audit --no-fund && node build.mjs ../../pictures cards.bin && node build.mjs ../../pictures cards-ja.bin ja
         working-directory: binder/scan
       - run: |
           gh release view scanner >/dev/null 2>&1 || gh release create scanner --title "Card list for the scanner" --notes "Made by a robot every week. Small numbers to recognise cards by, no pictures." --latest=false
-          gh release upload scanner binder/scan/cards.bin --clobber
+          gh release upload scanner binder/scan/cards.bin binder/scan/cards-ja.bin --clobber
           gh workflow run site.yml
         env: { GH_TOKEN: '${{ github.token }}' }

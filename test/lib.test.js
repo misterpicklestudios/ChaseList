@@ -55,3 +55,10 @@ test('two devices change the same list', () => {
   a.deepEqual(L.merge(base, base, base), base);
   a.deepEqual(L.merge(l(''), l('', i('a-1')), l('Z', i('a-2'))).items.map((x) => x.id), ['a-2', 'a-1']);
 });
+
+test('foil patterns are versions of their own, and old lists still find theirs', () => {
+  const pr = (t, id) => ({ cardmarket: { idProduct: id, trend: 0, 'trend-holo': t } });
+  const c = L.trimCard({ id: 'ja.SV2a-025', name: 'Pikachu', jp: 'ピカチュウ', localId: '025', set: {}, variants_detailed: [{ type: 'normal', size: 'standard', pricing: { cardmarket: { idProduct: 1, trend: 0.15 } } }, { type: 'reverse', foil: 'pokeball', size: 'standard', pricing: pr(0.29, 2) }, { type: 'reverse', foil: 'masterball', size: 'standard', pricing: pr(338.17, 3) }] });
+  a.deepEqual(L.versions(c).map((v) => v.key), ['normal', 'reverse.foil-pokeball', 'reverse.foil-masterball']); a.equal(L.prices(c, 'reverse.foil-masterball').cardmarket.amount, 338.17); a.equal(L.prices(c, 'reverse').cardmarket.amount, 0.29); a.equal(c.jp, 'ピカチュウ');
+  a.equal(L.cleanList({ items: [{ id: 'ja.SV2a-025', version: 'reverse.foil-masterball' }] }).items.length, 1);
+});

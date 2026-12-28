@@ -55,7 +55,7 @@
   async function oneCard(id) {
     const s = await Store.kept('set:' + Core.setIdOf(id)), hit = s?.v.cards.find((c) => c.id === id); if (hit) return hit;
     const k = await Store.kept('card:' + id); if (k && Date.now() - k.t < 864e5) return k.v;
-    const c = Core.trim(await Store.json('https://api.tcgdex.net/v2/en/cards/' + encodeURIComponent(id))); Store.keep('card:' + id, c); return c;
+    const c = Core.trim(((c) => (JA.is(id) ? JA.card(c) : c))(await Store.json(JA.url(id, 'cards')))); Store.keep('card:' + id, c); return c;
   }
 
   // ---- shelf ----
@@ -71,7 +71,7 @@
         h('div', { class: 'demo', 'aria-hidden': 'true' }, h('div', { class: 'rings' }, h('i'), h('i'), h('i')), h('div', { class: 'page' }, demo.map((c, i) => h('span', { class: 'pocket' + (c ? ' in' : ''), style: `--d:${i * 0.12 + 0.3}s` }, c && h('i', { style: `background:${c}` }), h('small', {}, String(i + 1).padStart(3, '0')))))), foot());
     }
     const sum = h('strong', { class: 'sum' }, '…'), meta = h('p', {}, ''), graph = h('div', { class: 'graph' }), top = h('section', { class: 'top', hidden: true }), grid = h('div', { class: 'shelf' });
-    const tiles = new Map(ids.map((id) => { const s = byId.get(id), b = bars(), v = h('span', { class: 'val' }, ''); return [id, { b, v, el: h('a', { class: 'binder', href: '#/set/' + id, style: `--h:${hue(id)}` }, h('span', { class: 'cover' }, h('span', { class: 'spine' }), LOGO(s)), h('span', { class: 'under' }, h('b', { class: 'name' }, s.name), v, b)) }]; }));
+    const tiles = new Map(ids.map((id) => { const s = byId.get(id), b = bars(), v = h('span', { class: 'val' }, ''); return [id, { b, v, el: h('a', { class: 'binder', href: '#/set/' + id, style: `--h:${hue(id)}` }, h('span', { class: 'cover' }, h('span', { class: 'spine' }), LOGO(s), JA.is(id) && h('span', { class: 'jp', title: T.langJa }, JA.bare(id))), h('span', { class: 'under' }, h('b', { class: 'name' }, s.name), v, b)) }]; }));
     grid.append(...[...tiles.values()].map((t) => t.el), h('a', { class: 'binder new', href: '#/sets' }, h('span', { class: 'cover' }, h('span', { class: 'plus' }, '+')), h('span', { class: 'under' }, h('b', { class: 'name' }, T.newBinder))));
     frame('shelf', 'home', h('section', { class: 'worth' }, h('div', {}, h('h1', {}, T.total), sum, meta), graph), grid, top, foot());
     let run = 0;
@@ -102,21 +102,23 @@
   }
 
   // ---- choosing a set ----
+  const langSeg = (ja, on) => h('div', { class: 'seg' }, [[false, T.langEn], [true, T.langJa]].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': v === ja, onclick: () => on(v) }, l)));
   function setsScreen() {
-    const list = h('div', { class: 'series' }), q = h('input', { type: 'search', placeholder: T.findSet, 'aria-label': T.findSet, oninput: () => draw() }), mine = new Set(shelf());
+    const list = h('div', { class: 'series' }), q = h('input', { type: 'search', placeholder: T.findSet, 'aria-label': T.findSet, oninput: () => draw() }), mine = new Set(shelf()), tabs = h('div', {}), note = h('p', { class: 'hint' });
     const draw = () => {
-      const w = q.value.trim().toLowerCase(), hit = sets.filter((s) => !w || (s.name + ' ' + s.id + ' ' + s.serie).toLowerCase().includes(w)), groups = new Map(); [...hit].sort((a, b) => b.date.localeCompare(a.date)).forEach((s) => groups.set(s.serie, [...(groups.get(s.serie) || []), s]));
-      list.replaceChildren(...[...groups].map(([name, some]) => h('section', {}, h('h2', {}, name), h('div', { class: 'setgrid' }, some.map((s) => h('button', { type: 'button', class: 'settile', style: `--h:${hue(s.id)}`, onclick: () => { Store.set({ ['b:' + s.id]: Store.get('b:' + s.id) || 'set' }); go('#/set/' + s.id); } }, LOGO(s), h('b', {}, s.name), h('small', {}, mine.has(s.id) ? T.onShelf : `${T.cardsN(s.total)} · ${s.date.slice(0, 4)}`)))))), hit.length ? '' : h('p', { class: 'nothing' }, T.noSets));
+      const ja = ls.get('ja', false); put(tabs, langSeg(ja, (v) => { ls.set('ja', v); draw(); })); note.textContent = ja ? T.jaNote : '';
+      const w = q.value.trim().toLowerCase(), hit = sets.filter((s) => JA.is(s.id) === ja && (!w || (s.name + ' ' + JA.bare(s.id) + ' ' + s.serie + ' ' + (s.jp || '')).toLowerCase().includes(w))), groups = new Map(); [...hit].sort((a, b) => b.date.localeCompare(a.date)).forEach((s) => groups.set(s.serie, [...(groups.get(s.serie) || []), s]));
+      list.replaceChildren(...[...groups].map(([name, some]) => h('section', {}, h('h2', {}, name.replace('Japanese: ', '')), h('div', { class: 'setgrid' }, some.map((s) => h('button', { type: 'button', class: 'settile', style: `--h:${hue(s.id)}`, onclick: () => { Store.set({ ['b:' + s.id]: Store.get('b:' + s.id) || 'set' }); go('#/set/' + s.id); } }, LOGO(s), h('b', {}, s.jp ? s.jp : s.name), h('small', {}, mine.has(s.id) ? T.onShelf : `${JA.is(s.id) ? JA.bare(s.id) + ' · ' : ''}${T.cardsN(s.total)}${s.date < '2099' ? ' · ' + s.date.slice(0, 4) : ''}`)))))), hit.length ? '' : h('p', { class: 'nothing' }, T.noSets));
     };
-    frame('shelf', 'sets', h('div', { class: 'head' }, h('h1', {}, T.pickSet), q), list); draw(); screen = {};
+    frame('shelf', 'sets', h('div', { class: 'head' }, h('h1', {}, T.pickSet), tabs, q), note, list); draw(); screen = {};
   }
 
   // ---- a card in a sleeve ----
   const face = (c, v, big) => { const url = photo(c, big), e = h('span', { class: `face ${v ? v.type : ''} ${v?.foil ? 'foil' : ''}` }, url ? h('img', { src: url, alt: '', loading: 'lazy', draggable: 'false', onerror: (x) => x.target.replaceWith(blank(c)) }) : blank(c)); return e; };
-  const blank = (c) => h('span', { class: 'blank' }, h('b', {}, c.n), h('small', {}, c.l));
+  const blank = (c) => h('span', { class: 'blank' }, h('b', {}, c.n), c.j ? h('small', { lang: 'ja' }, c.j) : null, h('small', {}, c.l));
   function pocketEl(p, act) {
     const n = Core.inPocket(have, p), v = Core.shown(have, p, cur(), rate), short = p.ver || n ? verShort(v) : '', label = `${p.card.l} ${p.card.n}, ${verName(v)}, ${n ? T.haveAlready(n) : T.missing}`;
-    const e = h('button', { type: 'button', class: `pocket ${n ? 'in' : 'out'}`, 'data-id': p.id, 'aria-label': label, title: `${p.card.n} · ${verName(v)} · ${showPrice(v)}` }, face(p.card, v), n ? null : h('span', { class: 'gap' }, h('b', {}, p.card.l), h('small', {}, showPrice(v))), short && h('i', { class: 'tag ' + (v.stamp.length || v.foil || v.subtype ? 'special' : v.type), title: verName(v) }, short), n > 1 && h('i', { class: 'times' }, '×' + n), h('span', { class: 'gloss' }));
+    const e = h('button', { type: 'button', class: `pocket ${n ? 'in' : 'out'}${p.card.img ? '' : ' bare'}`, 'data-id': p.id, 'aria-label': label, title: `${p.card.n} · ${verName(v)} · ${showPrice(v)}` }, face(p.card, v), n ? null : h('span', { class: 'gap' }, h('b', {}, p.card.l), h('small', {}, showPrice(v))), short && h('i', { class: 'tag ' + (v.stamp.length || v.foil || v.subtype ? 'special' : v.type), title: verName(v) }, short), n > 1 && h('i', { class: 'times' }, '×' + n), h('span', { class: 'gloss' }));
     let hold = 0, held = false;
     e.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; navigator.vibrate?.(15); sheet(p.card, act.set); }, 480); });
     for (const t of ['pointerup', 'pointerleave', 'pointercancel']) e.addEventListener(t, () => clearTimeout(hold));
@@ -135,7 +137,7 @@
         return h('div', { class: `ver ${n ? 'got' : ''}`, onpointerenter: () => { if (seen !== v) { seen = v; pic.replaceChildren(face(c, seen, true)); } } }, h('span', { class: 'vn' }, h('b', {}, verName(v)), h('small', {}, showPrice(v), h('em', { class: v.grand ? 'grand' : 'master' }, v.grand ? T.grandS : T.masterS))), h('span', { class: 'qty' }, h('button', { type: 'button', 'aria-label': `${T.less}: ${verName(v)}`, disabled: !n, onclick: () => set(n - 1) }, '−'), h('output', {}, n), h('button', { type: 'button', class: 'main', 'aria-label': `${T.add}: ${verName(v)}`, onclick: () => set(n + 1) }, '+')));
       }));
     };
-    const cm = (c.v.find((x) => x.cm) || {}).cm, d = modal('card', pic, h('div', { class: 'info' }, h('h2', {}, c.n), h('p', { class: 'where' }, `${s?.name || ''} · ${c.l}${s?.official ? '/' + s.official : ''}${c.r && c.r !== 'None' ? ' · ' + c.r : ''}`), h('h3', {}, T.versions), rows,
+    const cm = (c.v.find((x) => x.cm) || {}).cm, d = modal('card', pic, h('div', { class: 'info' }, h('h2', {}, c.n), c.j ? h('p', { lang: 'ja', class: 'jname' }, c.j) : null, h('p', { class: 'where' }, `${s ? s.name + (JA.is(s.id) ? ` (${T.langJa})` : '') : ''} · ${c.l}${s?.official ? '/' + s.official : ''}${c.r && c.r !== 'None' ? ' · ' + c.r : ''}`), h('h3', {}, T.versions), rows,
       h('div', { class: 'row small' }, inSet !== Core.setIdOf(c.id) && s ? h('button', { type: 'button', onclick: () => { d.close(); go('#/set/' + s.id); } }, T.openBinder) : null, cm ? h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${cm}` }, T.openCm) : null)));
     const off = Store.on((keys) => { if (keys.some((k) => k.startsWith(`c:${c.id}|`))) draw(); }); d.addEventListener('close', off);
     pic.addEventListener('pointermove', (e) => { const r = pic.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; pic.style.cssText = `--rx:${(0.5 - y) * 16}deg;--ry:${(x - 0.5) * 20}deg;--mx:${x * 100}%;--my:${y * 100}%`; }); pic.addEventListener('pointerleave', () => { pic.style.cssText = ''; });
@@ -148,7 +150,7 @@
     ls.set('last', id); let level = Store.get('b:' + id) || 'set', view = ls.get('view', 'book'), order = ls.get('order', 'side'), only = 'all', page = ls.get('page:' + id, 0), cards = null, pk = [], done = {};
     if (!LEVELS.includes(level)) level = 'set';
     const box = h('div', { class: 'stage' }, h('div', { class: 'wait' }, h('span', { class: 'shuffle' }, h('i'), h('i'), h('i')), h('p', {}, T.loading))), stat = h('div', { class: 'stats' }), tabs = h('div', { class: 'levels', role: 'tablist' }), hint = h('p', { class: 'hint' }), tools = h('div', { class: 'tools' });
-    frame('shelf', 'inset', h('div', { class: 'sethead', style: `--h:${hue(id)}` }, h('a', { class: 'btn round', href: '#/', 'aria-label': T.back }, '‹'), LOGO(s), h('h1', { class: s.logo ? 'hide' : '' }, s.name), stat), tabs, hint, tools, box);
+    frame('shelf', 'inset', h('div', { class: 'sethead', style: `--h:${hue(id)}` }, h('a', { class: 'btn round', href: '#/', 'aria-label': T.back }, '‹'), LOGO(s), h('h1', { class: s.logo ? 'hide' : '' }, s.logo || !JA.is(id) ? s.name : JA.bare(id)), JA.is(id) && h('span', { class: 'jp plain' }, T.langJa), stat), tabs, hint, tools, box);
     const my = (screen = {});
     try { const got = await setCards(id, (a, b) => { const p = box.querySelector('p'); if (p) p.textContent = T.gettingN(a, b); }, () => { if (screen === my) setCards(id).then((x) => { cards = x.cards; draw(); }); }); if (screen !== my) return; cards = got.cards; }
     catch { if (screen === my) box.replaceChildren(h('div', { class: 'wait' }, h('p', {}, navigator.onLine ? T.failed : T.offline), h('button', { type: 'button', class: 'main', onclick: route }, T.again))); return; }
@@ -174,7 +176,7 @@
     async function copyMissing() { const m = missing(); if (!m.length) return toast(T.nothingMiss); await copy(`${s.name} · ${T[level]} · ${T.needN(m.length)}\n` + m.map(({ c, v, any }) => `${c.l} ${c.n}${any ? '' : ` (${verName(v)})`}`).join('\n')); }
     async function chase() {
       const m = missing(); if (!m.length) return toast(T.nothingMiss); if (m.length > 200) toast(T.chaseMany);
-      const w = open('', '_blank'), rows = m.slice(0, 200).map(({ c, v }) => [c.id, [v.type, v.subtype, ...v.stamp].filter(Boolean).map((x) => x.toLowerCase().replace(/[^a-z0-9-]+/g, '-')).join('.')]);
+      const w = open('', '_blank'), rows = m.slice(0, 200).map(({ c, v }) => [c.id, [v.type, v.subtype, v.foil && 'foil-' + v.foil, ...v.stamp].filter(Boolean).map((x) => x.toLowerCase().replace(/[^a-z0-9-]+/g, '-')).join('.')]);
       const z = new Uint8Array(await new Response(new Blob([JSON.stringify([1, '', rows])]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); let b = ''; z.forEach((x) => { b += String.fromCharCode(x); });
       const url = `${CHASE}#m=${btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`; if (w) { w.opener = null; w.location = url; } else location.href = url;
     }
@@ -251,8 +253,10 @@
     async function run() {
       const w = (findScreen.q = q.value).trim(), my = ++no; if (w.length < 2) return out.replaceChildren(h('p', { class: 'nothing' }, T.searchHint));
       const m = w.match(/^(?:(.*?)\s+)?#?([A-Za-z]{0,4}\d+)(?:\/[A-Za-z]{0,4}\d+)?$/), code = m && !m[1] && /^[A-Za-z]/.test(m[2]) && !/^(TG|GG|SV|RC|SWSH|SM|XY|BW|DP|HGSS)\d/i.test(m[2]), name = m && !code ? (m[1] || '').trim() : w, num = m && !code ? m[2] : '';
+      const ja = ls.get('ja', false), jn = ja && name ? JA.ask(name) : null; if (ja && name && !jn) return out.replaceChildren(h('p', { class: 'nothing' }, T.noCards));
       try {
-        let r = await Store.json(`https://api.tcgdex.net/v2/en/cards?${name ? 'name=' + encodeURIComponent(name) : ''}${num ? `${name ? '&' : ''}localId=${encodeURIComponent(Core.bare(num).match(/^([A-Z]*)/)[0] ? num.toUpperCase() : Core.bare(num))}` : ''}`); if (my !== no) return;
+        let r = await Store.json(`https://api.tcgdex.net/v2/${ja ? 'ja' : 'en'}/cards?${name ? 'name=' + encodeURIComponent(ja ? jn.jp : name) : ''}${num ? `${name ? '&' : ''}localId=${encodeURIComponent(Core.bare(num).match(/^([A-Z]*)/)[0] ? num.toUpperCase() : Core.bare(num))}` : ''}`); if (my !== no) return;
+        if (ja) r = r.filter((c) => !JA.skip(Core.setIdOf(c.id)) && (!jn || JA.fits(c, jn.rest))).map(JA.card);
         r = r.filter((c) => byId.has(Core.setIdOf(c.id)) && (!num || Core.bare(c.localId) === Core.bare(num))); const date = (c) => byId.get(Core.setIdOf(c.id)).date; const total = +(w.match(/\/[A-Za-z]*(\d+)$/) || [])[1] || 0, low = name.toLowerCase();
         // The set with that many cards first, then the exact name, then names that start with it as a whole word, and the newest first
         const rank = (c) => { const n = c.name.toLowerCase(); return (total && byId.get(Core.setIdOf(c.id)).official !== total ? 10 : 0) + (!low || n === low ? 0 : n.startsWith(low + ' ') || n.startsWith(low + '-') ? 1 : n.split(/[ -]/).includes(low) ? 2 : 3); };
@@ -260,16 +264,17 @@
         out.replaceChildren(...(r.length ? r.slice(0, 120).map((c) => { const s = byId.get(Core.setIdOf(c.id)), card = { id: c.id, n: c.name, l: c.localId, img: c.image || '', v: [] }, mine = Store.all(`c:${c.id}|`).reduce((n, x) => n + x[1], 0); return h('button', { type: 'button', class: 'cell' + (mine ? ' mine' : ''), onclick: async (e) => { const b = e.currentTarget; b.classList.add('busy'); try { sheet(await oneCard(c.id)); } catch { toast(T.failed); } b.classList.remove('busy'); } }, face(card), h('b', {}, c.name), h('small', {}, `${s.name} · ${c.localId}`), mine ? h('i', { class: 'times' }, '×' + mine) : null); }) : [h('p', { class: 'nothing' }, T.noCards)]));
       } catch { if (my === no) out.replaceChildren(h('p', { class: 'nothing' }, navigator.onLine ? T.failed : T.offline)); }
     }
-    frame('find', 'find', h('div', { class: 'head' }, h('h1', {}, T.find), q), out); run(); if (wide()) q.focus(); screen = { change: (k, remote) => { if (k.some((x) => x.startsWith('c:'))) run(); void remote; } };
+    const tabs = h('div', {}), seg = () => put(tabs, langSeg(ls.get('ja', false), (v) => { ls.set('ja', v); seg(); run(); })); seg();
+    frame('find', 'find', h('div', { class: 'head' }, h('h1', {}, T.find), tabs, q), out); run(); if (wide()) q.focus(); screen = { change: (k, remote) => { if (k.some((x) => x.startsWith('c:'))) run(); void remote; } };
   }
 
   // ---- scanner ----
   function scanScreen(target) {
-    let set = byId.has(target) ? target : '', stream = null, stop = false, last = { id: '', n: 0, empty: 0 }, busyCard = '', auto = ls.get('auto', false), kind = 'normal';
+    let set = byId.has(target) || target === 'ja' ? target : '', stream = null, stop = false, last = { id: '', n: 0, empty: 0 }, busyCard = '', auto = ls.get('auto', false), kind = 'normal';
     const video = h('video', { playsInline: true, muted: true, autoplay: true, playsinline: true }), msg = h('p', { class: 'say', 'aria-live': 'polite' }, T.aim), hole = h('div', { class: 'hole' }), cam = h('div', { class: 'cam', hidden: true }, video, hole, msg), result = h('div', { class: 'result' }), done = h('div', { class: 'scanned' });
-    const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', 'aria-label': T.photo, onchange: async () => { if (!file.files[0]) return; result.replaceChildren(h('p', { class: 'nothing' }, T.looking)); try { await Scan.start(); const r = await Scan.photo(file.files[0], set); r?.list.length && r.d < Scan.limit * 1.6 ? show(r.list, r.d) : result.replaceChildren(h('p', { class: 'nothing' }, T.notSure)); } catch { result.replaceChildren(h('p', { class: 'nothing' }, T.scanMissing)); } file.value = ''; } });
+    const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', 'aria-label': T.photo, onchange: async () => { if (!file.files[0]) return; result.replaceChildren(h('p', { class: 'nothing' }, T.looking)); try { await Scan.start(isJa()); const r = await Scan.photo(file.files[0], only()); r?.list.length && r.d < Scan.limit * 1.6 ? show(r.list, r.d) : result.replaceChildren(h('p', { class: 'nothing' }, T.notSure)); } catch { result.replaceChildren(h('p', { class: 'nothing' }, T.scanMissing)); } file.value = ''; } });
     const ask = h('div', { class: 'camask' }, h('div', { class: 'hole still' }, h('i')), h('h1', {}, T.camAsk), h('p', {}, T.camAskP), h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: () => on() }, T.camOn), h('button', { type: 'button', onclick: () => file.click() }, T.photo)));
-    const pick = h('select', { 'aria-label': T.pickSet, onchange: () => { set = pick.value; last = { id: '', n: 0, empty: 0 }; } }, h('option', { value: '' }, T.allSets), shelf().length ? h('optgroup', { label: T.onShelf }, shelf().map((id) => h('option', { value: id, selected: id === set }, byId.get(id).name))) : null, [...new Set(sets.map((s) => s.serie))].reverse().map((serie) => h('optgroup', { label: serie }, sets.filter((s) => s.serie === serie).map((s) => h('option', { value: s.id, selected: s.id === set && !shelf().includes(set) }, s.name)))));
+    const pick = h('select', { 'aria-label': T.pickSet, onchange: () => { set = pick.value; ready(); last = { id: '', n: 0, empty: 0 }; } }, h('option', { value: '' }, T.allEn), h('option', { value: 'ja', selected: set === 'ja' }, T.allJa), shelf().length ? h('optgroup', { label: T.onShelf }, shelf().map((id) => h('option', { value: id, selected: id === set }, byId.get(id).name + (JA.is(id) ? ' (JP)' : '')))) : null, [...new Set(sets.map((s) => s.serie))].reverse().sort((a, b) => a.startsWith('Japanese') - b.startsWith('Japanese')).map((serie) => h('optgroup', { label: serie }, sets.filter((s) => s.serie === serie).map((s) => h('option', { value: s.id, selected: s.id === set && !shelf().includes(set) }, s.name)))));
     const torch = h('button', { type: 'button', hidden: true, 'aria-pressed': false, onclick: () => { const v = torch.ariaPressed !== 'true'; torch.ariaPressed = v; stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: v }] }).catch(() => 0); } }, T.torch);
     frame('scan', 'scan', h('div', { class: 'scanbar' }, h('label', {}, h('span', {}, T.set), pick), h('label', { class: 'check', title: T.autoP }, h('input', { type: 'checkbox', checked: auto, onchange: (e) => { auto = e.target.checked; ls.set('auto', auto); } }), T.autoAdd), torch, h('button', { type: 'button', onclick: () => file.click() }, T.photo), file), h('div', { class: 'scanwrap' }, h('div', {}, cam, ask, h('p', { class: 'hint' }, T.switchTo)), h('div', { class: 'gotten' }, result, done)));
     const my = (screen = { leave: () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); } });
@@ -279,15 +284,16 @@
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); if (screen !== my) return stream.getTracks().forEach((t) => t.stop());
         video.srcObject = stream; await video.play(); ask.hidden = true; cam.hidden = false; const track = stream.getVideoTracks()[0]; if (track.getCapabilities?.().torch) torch.hidden = false; track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => 0);
       } catch (e) { ask.querySelector('button').disabled = false; ask.querySelector('p').textContent = e.name === 'NotAllowedError' ? T.camNo : T.camNone; return; }
-      msg.textContent = T.scanGet; try { await Scan.start(); } catch { msg.textContent = T.scanMissing; return; }
-      msg.textContent = T.aim; loop();
+      msg.textContent = T.scanGet; if (!(await ready())) return; loop();
     }
+    const isJa = () => set === 'ja' || JA.is(set), only = () => (set === 'ja' ? '' : set);
+    async function ready() { msg.textContent = T.scanGet; const want = isJa(); try { await Scan.start(want); } catch { if (want === isJa()) msg.textContent = T.scanMissing; return false; } if (want !== isJa()) return ready(); msg.textContent = T.aim; return true; }
     async function loop() {
       while (!stop) {
         if (document.hidden || !video.videoWidth || document.querySelector('dialog[open]')) { await new Promise((r) => setTimeout(r, 300)); continue; }
         // Where the frame on the screen lies in the picture of the camera (the video is cropped to fill)
         const a = cam.getBoundingClientRect(), b = hole.getBoundingClientRect(), k = Math.max(a.width / video.videoWidth, a.height / video.videoHeight), ox = (video.videoWidth * k - a.width) / 2, oy = (video.videoHeight * k - a.height) / 2;
-        const g = Scan.grab(video, { cx: (b.left - a.left + b.width / 2 + ox) / k, cy: (b.top - a.top + b.height / 2 + oy) / k, w: b.width / k }), t = performance.now(), r = await Scan.look(g.img, g.frame, set); if (stop) return; if (!r.list) { await new Promise((f) => setTimeout(f, 300)); continue; }
+        const g = Scan.grab(video, { cx: (b.left - a.left + b.width / 2 + ox) / k, cy: (b.top - a.top + b.height / 2 + oy) / k, w: b.width / k }), t = performance.now(), r = await Scan.look(g.img, g.frame, only()); if (stop) return; if (!r.list) { await new Promise((f) => setTimeout(f, 300)); continue; }
         const first = r.list[0], ok = first && r.d < Scan.limit; hole.classList.toggle('hit', !!ok);
         if (ok) { last.empty = 0; if (first.id === last.id) last.n++; else last = { id: first.id, n: 1, empty: 0 }; if (last.n >= (r.d < Scan.limit * 0.6 ? 2 : 3) && busyCard !== first.id) { busyCard = first.id; navigator.vibrate?.(30); show(r.list, r.d, true); } }
         else if (++last.empty > 2) { last.id = ''; last.n = 0; busyCard = ''; if (first && r.d < Scan.limit * 1.6) msg.textContent = T.notSure; else msg.textContent = T.aim; }
@@ -312,7 +318,7 @@
       const row = h('div', { class: 'line' }, h('button', { type: 'button', class: 'tiny', onclick: () => sheet(c) }, face(c, v)), h('span', {}, h('b', {}, c.n), h('small', {}, `${verName(v)} · ${showPrice(v)}`)), h('button', { type: 'button', onclick: () => { const n = (Store.get(k) || 0) - 1; Store.set({ [k]: n > 0 ? n : null }); row.remove(); } }, T.undo)); done.children[0].after(row); while (done.children.length > 31) done.lastChild.remove();
       if (auto) result.replaceChildren();
     }
-    Scan.start().catch(() => 0);
+    Scan.start(isJa()).catch(() => 0);
     navigator.permissions?.query({ name: 'camera' }).then((p) => { if (p.state === 'granted' && screen === my && !stream) on(); }).catch(() => 0);
   }
 
@@ -341,7 +347,7 @@
   }
   async function csv() {
     toast(T.loading); const rows = [['set', 'number', 'name', 'version', 'quantity', 'price each', 'currency', 'rarity']];
-    for (const id of ownSets()) try { const { cards } = await Store.setOf(id); for (const c of cards) for (const v of Core.versions(c)) { const n = Core.count(have, c, v), p = priceOf(v); if (n) rows.push([byId.get(id)?.name || id, c.l, c.n, verName(v), n, p ? p.amount.toFixed(2) : '', p ? cur() : '', c.r]); } } catch { return toast(T.failed); }
+    for (const id of ownSets()) try { const { cards } = await Store.setOf(id); for (const c of cards) for (const v of Core.versions(c)) { const n = Core.count(have, c, v), p = priceOf(v); if (n) rows.push([(byId.get(id)?.name || id) + (JA.is(id) ? ' (Japanese)' : ''), c.l, c.n + (c.j ? ` ${c.j}` : ''), verName(v), n, p ? p.amount.toFixed(2) : '', p ? cur() : '', c.r]); } } catch { return toast(T.failed); }
     save('binderful.csv', 'text/csv', '\ufeff' + Core.toCsv(rows));
   }
   async function showCode() {

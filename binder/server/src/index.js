@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import Core from '../../site/core.js';
+import JA from '../../site/ja.js';
 
 const DAY = 864e5, FRESH = 20 * 36e5, PART = 40, MAX_ENTRIES = 60000;
 const ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -22,12 +23,15 @@ async function cached(env, key, make) {
     throw e instanceof Refused ? e : new Refused(502, 'cards-unreachable');
   }
 }
-async function dex(env, path) {
-  const r = await fetch(`${env.DEX || 'https://api.tcgdex.net/v2/en'}/${path}`, { signal: AbortSignal.timeout(15000) });
+async function dex(env, path, lang = 'en') {
+  const r = await fetch(`${env.DEX || 'https://api.tcgdex.net/v2'}/${lang}/${path}`, { signal: AbortSignal.timeout(15000) });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`tcgdex ${r.status}`);
   return r.json();
 }
+const lang = (id) => (JA.is(id) ? 'ja' : 'en'), own = (id) => encodeURIComponent(JA.bare(id));
+// The Japanese sets come from one list; names and dates are ours
+const japanese = (env) => cached(env, 'sets:ja', async () => { const s = JA.sets(await dex(env, 'sets', 'ja')); if (!s.length) throw new Error('no sets'); return s; });
 const allSets = (env) => cached(env, 'sets', async () => {
   const series = (await dex(env, 'series')).filter((s) => s.id !== 'tcgp');
   const full = await Promise.all(series.map((s) => dex(env, `series/${encodeURIComponent(s.id)}`)));
@@ -36,16 +40,17 @@ const allSets = (env) => cached(env, 'sets', async () => {
   return out;
 });
 const setCards = (env, id) => cached(env, `list:${id}`, async () => {
-  const s = await dex(env, `sets/${encodeURIComponent(id)}`);
+  const s = await dex(env, `sets/${own(id)}`, lang(id));
   if (!s) throw new Refused(404, 'no-set');
-  return { id, name: s.name, date: s.releaseDate || '', logo: s.logo || '', symbol: s.symbol || '', official: s.cardCount?.official || 0, ids: s.cards.map((c) => [c.id, c.name, c.localId, c.image || '']) };
+  const ja = JA.is(id);
+  return { id, name: ja ? JA.setName(id, s.name) : s.name, date: s.releaseDate || '', logo: s.logo || '', symbol: s.symbol || '', official: s.cardCount?.official || 0, ids: s.cards.map((x) => (ja ? JA.card(x) : x)).map((c) => [c.id, c.name, c.localId, c.image || '', ...(c.jp ? [c.jp] : [])]) };
 });
 const part = (env, id, n) => cached(env, `part:${id}:${n}`, async () => {
   const { ids } = JSON.parse(await setCards(env, id)), mine = ids.slice(n * PART, (n + 1) * PART);
   if (!mine.length) throw new Refused(404, 'no-part');
-  const cards = await Promise.all(mine.map(([cid]) => dex(env, `cards/${encodeURIComponent(cid)}`)));
+  const cards = await Promise.all(mine.map(async ([cid]) => { const c = await dex(env, `cards/${own(cid)}`, lang(cid)); return c && JA.is(cid) ? JA.card(c) : c; }));
   // A card the source lists but cannot show in full still gets its pocket
-  return cards.map((c, i) => Core.trim(c || { id: mine[i][0], name: mine[i][1], localId: mine[i][2], image: mine[i][3] }));
+  return cards.map((c, i) => Core.trim(c || { id: mine[i][0], name: mine[i][1], localId: mine[i][2], image: mine[i][3], jp: mine[i][4] }));
 });
 
 // ---- who is this ----
@@ -95,10 +100,10 @@ async function api(request, env, url) {
   if (path === 'GET /api/health') return reply({ ok: true });
   await limit(env.READ_LIMIT);
   const raw = (v) => new Response(v, { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
-  if (path === 'GET /api/sets') return raw(await allSets(env));
+  if (path === 'GET /api/sets') return raw(url.searchParams.get('of') === 'ja' ? await japanese(env) : await allSets(env));
   const set = request.method === 'GET' && url.pathname.match(/^\/api\/set\/([A-Za-z0-9.-]{1,24})(?:\/(\d{1,2}))?$/);
   if (set) {
-    if (!Core.isReal(set[1]) || !JSON.parse(await allSets(env)).some((s) => s.id === set[1])) throw new Refused(404, 'no-set');
+    if (!Core.isReal(set[1]) || !JSON.parse(await (JA.is(set[1]) ? japanese : allSets)(env)).some((s) => s.id === set[1])) throw new Refused(404, 'no-set');
     return raw(set[2] === undefined ? await setCards(env, set[1]) : await part(env, set[1], +set[2]));
   }
 

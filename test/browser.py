@@ -25,10 +25,20 @@ def full(id):
     return dict(id=id,name=n,localId=l,set=dict(name=s[1],cardCount=dict(official=s[2])),variants_detailed=v,pricing=p,**({} if id=='30th-001' else dict(image=f'https://assets.tcgdex.net/en/x/{id}')))
 brief=lambda i:{k:v for k,v in full(i).items() if k in('id','name','localId','image')}
 down={'x':False}
+JC=[('SV2a-006','リザードンex'),('SV2a-025','ピカチュウ'),('S12a-013','リザードンV'),('SV-P-001','ピカチュウ')]
+def japan(p,q):
+    b=lambda i,n:dict(id=i,name=n,localId=i.rsplit('-',1)[1],image='https://assets.tcgdex.net/ja/x/'+i)
+    if p=='sets': return [dict(id='S12a',name='VSTARユニバース',cardCount=dict(official=172)),dict(id='SV2a',name='ポケモンカード151',cardCount=dict(official=165)),dict(id='SV-P',name='プロモ',cardCount=dict(official=0)),dict(id='CS1a',name='x',cardCount=dict(official=1))]
+    if p.startswith('sets/'): return dict(cards=[b(*c) for c in JC if c[0].rsplit('-',1)[0]==p[5:]])
+    if p=='cards': return [b(*c) for c in JC if q.get('name',[''])[0] in c[1] and q.get('localId',[''])[0] in c[0]]
+    i=p[6:]; f=lambda t,k:dict(cardmarket=dict(idProduct=k,trend=t if k==1 else 0,**{'trend-holo':t}))
+    return dict(b(i,dict(JC)[i]),set=dict(id=i.rsplit('-',1)[0],name='x',cardCount=dict(official=165)),variants_detailed=[dict(type='normal',size='standard',pricing=f(.15,1)),dict(type='reverse',foil='pokeball',size='standard',pricing=f(.29,2)),dict(type='reverse',foil='masterball',size='standard',pricing=f(338.17,3))])
 def api(route):
     if down['x']: return route.abort()
     from urllib.parse import urlparse,parse_qs,unquote
-    u=urlparse(route.request.url); p=unquote(u.path).split('/v2/en/')[1]; q=parse_qs(u.query)
+    u=urlparse(route.request.url); q=parse_qs(u.query)
+    if '/v2/ja/' in u.path: return route.fulfill(headers={'access-control-allow-origin':'*'},json=japan(unquote(u.path).split('/v2/ja/')[1],q))
+    p=unquote(u.path).split('/v2/en/')[1]
     if p=='sets': r=[dict(id=a,name=b,cardCount=dict(official=c)) for a,b,c in SETS]
     elif p.startswith('sets/'): r=dict(cards=[brief(i) for i in CARDS if i.rsplit('-',1)[0]==p[5:]])
     elif p=='cards': r=[brief(i) for i,(n,l) in CARDS.items() if q.get('name',[''])[0].lower() in n.lower() and q.get('localId',[''])[0] in l]
@@ -81,4 +91,32 @@ with sync_playwright() as pw:
     pass
     h=ctx(1280,860,k_lang=None); h.goto(URL); expect(h.get_by_role('heading',name='Put your dream cards')).to_be_visible(); expect(h.locator('.fan .up')).to_have_count(5); h.wait_for_timeout(1000); fits(h,'0-home'); h.screenshot(path=str(out/'0-home-full.png'),full_page=True)
     h.locator('.hero input').fill('charizard'); h.keyboard.press('Enter'); expect(h.locator('.results .tile')).to_have_count(4); h.wait_for_timeout(400); fits(h,'0-search')
+    # Japanese cards: searched in English, sent over by Binderful, with their own versions
+    j=ctx(390,844,k_lang='en'); j.goto(URL); j.locator('nav a').first.click(); j.get_by_role('button',name='Japanese cards').click(); s=j.get_by_role('searchbox')
+    for w,n in (('charizard',2),('charizard ex',1),('charizard vstar universe',1),('pikachu 025',1),('pokemon card 151',2),('リザードン',2),('zzzz',0)):
+        s.fill(w); expect(j.locator('.results .tile'),w).to_have_count(n); j.wait_for_timeout(450); expect(j.locator('.results .tile'),w).to_have_count(n)
+    s.fill('charizard ex'); expect(j.locator('.results .meta')).to_have_text('Pokémon Card 151, 006'); fits(j,'j-search'); j.locator('.results .open').click(); d=j.locator('dialog'); expect(d.get_by_text('リザードンex')).to_be_visible(); d.get_by_text('Master Ball').click(); expect(d.locator('.cardmarket .amount')).to_contain_text('338.17'); expect(d.locator('.pricecharting')).to_have_attribute('href',re.compile('japanese')); j.keyboard.press('Escape')
+    j.get_by_role('button',name='English cards').click(); s.fill('furret'); expect(j.locator('.results .tile')).to_have_count(1)
+    import subprocess; code=subprocess.run(['node','-e',"require('./site/lib.js').encodeList({name:'',items:[{id:'ja.SV2a-025',version:'reverse.foil-masterball'},{id:'ja.SV-P-001',version:''}]}).then(console.log)"],capture_output=True,text=True,cwd=site.parent).stdout.strip()
+    j.goto(URL+'#m='+code); expect(j.locator('.tile .name')).to_have_text(['Pikachu','Pikachu']); expect(j.locator('.tile .meta.ver').first).to_have_text('Reverse holo, Master Ball'); expect(j.locator('.tile .cardmarket .amount').first).to_contain_text('338.17'); expect(j.locator('.tile .meta').first).to_contain_text('Pokémon Card 151 (Japanese)'); fits(j,'j-mine')
+    # Google: the list hangs on the account, and a second phone finds it
+    db={'login':{},'lists':{}}; asked=[]
+    def online(route):
+        r=route.request; u=r.url.split('/api/')[1]
+        if u=='google' and r.method=='GET': return route.fulfill(json={'ready':True})
+        if u=='google':
+            b=r.post_data_json; assert len(b['verifier'])==48; known=b['ticket'] in db['login']; k=db['login'].setdefault(b['ticket'],b['key']); return route.fulfill(json={'known':known,'key':k})
+        if u=='mine':
+            k=r.headers['x-key']; row=db['lists'].get(k)
+            if r.method=='GET': return route.fulfill(json=row) if row else route.fulfill(status=404,json={})
+            b=r.post_data_json; rev=(row or {'rev':0})['rev']
+            if b['rev']!=rev: return route.fulfill(status=409,json=row)
+            db['lists'][k]={'rev':rev+1,'list':b['list'],'lang':b['lang']}; return route.fulfill(json={'rev':rev+1})
+        route.fulfill(status=404,json={})
+    def phone():
+        q=ctx(390,844,k_lang='en'); q.context.route('**/api/**',online); q.context.route(re.compile('clever-hour'),lambda r:(asked.append(r.request.url),r.fulfill(content_type='text/html',body='google'))); return q
+    one=phone(); one.goto(URL+'#m='+code); expect(one.locator('.tile .name')).to_have_count(2); expect(one.locator('.sync')).to_have_text('Saved online'); one.get_by_role('button',name='Sign in with Google').click(); one.wait_for_url(re.compile('clever-hour')); assert 'to=chaselist' in asked[0] and re.search('challenge=[0-9a-f]{64}',asked[0]),asked
+    one.goto(URL+'#login=ticket-of-ann'); expect(one.get_by_text('Signed in.')).to_be_visible(); expect(one.get_by_role('button',name='Sign in with Google')).to_have_count(0); assert 'login' not in one.url
+    two=phone(); two.goto(URL); two.locator('.ideas .quick').first.click(); two.evaluate("localStorage.setItem('chaselist.verifier','\"'+'a'.repeat(48)+'\"')"); two.goto(URL+'#login=ticket-of-ann'); expect(two.locator('.tile .name')).to_have_count(3); fits(two,'g-two'); two.wait_for_timeout(800); one.reload(); expect(one.locator('.tile .name')).to_have_count(3)
+    two.locator('.top .row button').nth(1).click(); fits(two,'g-devices'); two.get_by_role('button',name='Sign out here').click(); two.get_by_role('button',name='Sure?').click(); expect(two.locator('.tile .name')).to_have_count(0); one.reload(); expect(one.locator('.tile .name')).to_have_count(3)
     assert not errs,errs; print('all good')

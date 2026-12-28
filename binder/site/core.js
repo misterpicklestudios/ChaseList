@@ -111,7 +111,7 @@
       if (cm && cm.idProduct) o.cm = cm.idProduct;
       return o;
     });
-    return { id: c.id, n: c.name, l: c.localId, img: c.image || '', r: c.rarity || '', v };
+    return { id: c.id, n: c.name, ...(c.jp && { j: c.jp }), l: c.localId, img: c.image || '', r: c.rarity || '', v };
   }
   // "4", "004", "TG12", "SWSH101": numbers first, then the lettered subsets
   function byNumber(a, b) {

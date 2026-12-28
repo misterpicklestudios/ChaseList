@@ -51,7 +51,7 @@
     return r.json();
   }
   const HALF_DAY = 432e5;
-  const cardCache = store.get('cards', {});
+  const cardCache = store.get('cards2', {});
   const pending = new Map();
   let running = 0; const queue = [];
   const slot = () => new Promise((ok) => { const go = () => { running++; ok(); }; running < 6 ? go() : queue.push(go); });
@@ -84,9 +84,9 @@
       try {
         const kept = await own;
         if (kept) { cardCache[id] = kept; store.set('cards', cardCache); return kept.card; }
-        const c = await getJSON('cards/' + encodeURIComponent(id));
+        const c = await getJSON(JA.url(id, 'cards'));
         if (!c) return null;
-        const card = Lib.trimCard(c);
+        const card = Lib.trimCard(JA.is(id) ? JA.card(c) : c);
         cardCache[id] = { at: Date.now(), card };
         const ids = Object.keys(cardCache);
         if (ids.length > 250) ids.sort((a, b) => cardCache[a].at - cardCache[b].at).slice(0, 50).forEach((k) => delete cardCache[k]);
@@ -106,9 +106,13 @@
     if (sets) return sets;
     const all = (await getJSON('/api/sets').catch(() => null)) || (await getJSON('sets')) || [];
     sets = all.filter((s) => Lib.isReal(s.id + '-1')).map((s, order) => ({ id: s.id, name: s.name, order, total: s.cardCount?.official }));
+    const ja = (await getJSON('/api/sets?of=ja').catch(() => null)) || JA.sets((await getJSON('https://api.tcgdex.net/v2/ja/sets').catch(() => null)) || []);
+    sets.push(...ja.map((s, i) => ({ id: s.id, name: s.name, jp: s.jp, order: i, total: s.cardCount?.official ?? s.official })));
     sets.byId = new Map(sets.map((s) => [s.id, s]));
     return sets;
   }
+
+  const japanese = () => store.get('ja', false);
 
   let rate = store.get('rate', null);
   async function getRate() {
@@ -125,7 +129,17 @@
     const S = await getSets();
     const q = Lib.parseQuery(text);
     let list = [];
-    if (setId) {
+    const ja = japanese() && !setId || JA.is(setId || ''), all = ja ? S.filter((s) => JA.is(s.id)) : S.filter((s) => !JA.is(s.id));
+    const cards = async (id) => { const c = (await getJSON(JA.url(id, 'sets')))?.cards || []; return JA.is(id) ? c.map(JA.card) : c; };
+    if (ja) {
+      const jn = q.words.length ? JA.ask(q.words.join(' ')) : null, inSet = (c, w) => (' ' + simple(S.byId.get(Lib.setIdOf(c.id))?.name || '')).includes(' ' + w);
+      if (setId) list = (await cards(setId)).filter((c) => !q.words.length || simple(c.name).includes(simple(q.words.join(' '))) || (c.jp || '').includes(text.trim()));
+      else {
+        // What is left after the name of the Pokémon is a kind of card ("ex") or the name of a set
+        if (jn || (!q.words.length && q.number)) list = ((await getJSON('https://api.tcgdex.net/v2/ja/cards?' + (jn ? 'name=' + encodeURIComponent(jn.jp) : 'localId=' + encodeURIComponent(q.number)))) || []).filter((c) => !JA.skip(Lib.setIdOf(c.id))).map(JA.card).filter((c) => !jn || jn.rest.every((w) => JA.fits(c, [w]) || inSet(c, w)));
+        if (!list.length) { const hit = all.filter((s) => simple(s.name) === simple(text) || JA.bare(s.id).toLowerCase() === text.trim().toLowerCase()); for (const s of hit) list.push(...(await cards(s.id))); if (hit.length) q.number = ''; }
+      }
+    } else if (setId) {
       const set = await getJSON('sets/' + encodeURIComponent(setId));
       list = (set?.cards || []).filter((c) => simple(c.name).includes(simple(q.words.join(' '))));
     } else if (q.words.length) {
@@ -136,7 +150,7 @@
         list = r.filter((c) => !inSet || simple(S.byId.get(Lib.setIdOf(c.id))?.name || '').includes(inSet));
       }
       if (!list.length) {
-        const hit = S.filter((s) => simple(s.name) === simple(text));
+        const hit = all.filter((s) => simple(s.name) === simple(text));
         for (const s of hit) list.push(...((await getJSON('sets/' + encodeURIComponent(s.id)))?.cards || []));
         if (hit.length) q.number = '';
       }
@@ -152,13 +166,13 @@
       });
     }
     const order = (c) => S.byId.get(Lib.setIdOf(c.id))?.order ?? 0;
-    return setId ? list : list.sort((a, b) => order(b) - order(a));
+    return setId ? list : list.filter((c) => S.byId.has(Lib.setIdOf(c.id)) || !ja).sort((a, b) => order(b) - order(a));
   }
 
   // ---- links to the price sites ----
   const cardNumber = (c) => c.set.total && /^\d+$/.test(c.localId) ? `${c.localId}/${String(c.set.total).padStart(c.localId.length, '0')}` : c.localId;
   const links = {
-    pricecharting: (c) => 'https://www.pricecharting.com/search-products?' + new URLSearchParams({ type: 'prices', q: `${c.name} ${Lib.bare(c.localId)} ${c.set.name}` }),
+    pricecharting: (c) => 'https://www.pricecharting.com/search-products?' + new URLSearchParams({ type: 'prices', q: JA.is(c.id) ? `${c.name} ${Lib.bare(c.localId)} japanese` : `${c.name} ${Lib.bare(c.localId)} ${c.set.name}` }),
     cardmarket: (c, p) => p ? 'https://www.cardmarket.com/en/Pokemon/Products?idProduct=' + p.id : 'https://www.cardmarket.com/en/Pokemon/Products/Search?' + new URLSearchParams({ searchString: `${c.name} ${c.localId}` }),
     tcgplayer: (c, p) => p?.id ? 'https://www.tcgplayer.com/product/' + p.id : 'https://www.tcgplayer.com/search/pokemon/product?' + new URLSearchParams({ q: `${c.name} ${c.localId}` }),
   };
@@ -194,7 +208,7 @@
     return h('p', { class: 'range' }, T.range + ' ', h('strong', {}, show(lo) === show(hi) ? show(lo) : `${show(lo)} ${T.to} ${show(hi)}`), hi / lo > 1.8 ? h('span', {}, T.differ) : null);
   }
   function photo(card, size, eager) {
-    const blank = () => h('span', { class: 'blank' }, h('b', {}, card.name), h('span', {}, T.photoless));
+    const blank = () => h('span', { class: 'blank' }, h('b', {}, card.name), card.jp ? h('span', { lang: 'ja' }, card.jp) : '', h('span', {}, T.photoless));
     if (!card.image) return h('span', { class: 'photo' }, blank());
     const box = h('span', { class: 'photo' });
     box.append(h('img', { src: `${card.image}/${size}.webp`, alt: card.name, width: 245, height: 337, loading: eager ? 'eager' : 'lazy', decoding: 'async', onerror: () => box.replaceChildren(blank()) }));
@@ -296,7 +310,7 @@
     draw();
     getRate().then(draw);
     const keep = () => { if (saved) { Object.assign(saved, Lib.cleanList({ items: [draft] }).items[0]); if (!draft.pc) delete saved.pc; saveMine(); } };
-    const facts = h('dl', {}, h('dt', {}, T.set), h('dd', {}, card.set.name), h('dt', {}, T.number), h('dd', {}, cardNumber(card)),
+    const facts = h('dl', {}, card.jp ? [h('dt', {}, T.jpName), h('dd', { lang: 'ja' }, card.jp)] : null, h('dt', {}, T.set), h('dd', {}, card.set.name), h('dt', {}, T.number), h('dd', {}, cardNumber(card)),
       shared ? [h('dt', {}, T.version), h('dd', {}, versionName(draft.version))] : null);
     const side = h('div', { class: 'side' }, h('h2', {}, card.name), facts);
 
@@ -421,15 +435,15 @@
     await push();
     const s = link();
     if (s.off || !s.rev) {
-      const d = modal(T.devT, h('div', { class: 'sharebox' }, h('h2', {}, T.devT), h('p', {}, s.off ? T.stOff : T.stLater), h('button', { type: 'button', class: 'main', onclick: async () => { d.close(); if (s.off) setLink({}); await push(); deviceDialog(); } }, s.off ? T.again : T.retry), codeForm(() => d.close())));
+      const d = modal(T.devT, h('div', { class: 'sharebox' }, h('h2', {}, T.devT), googlePart(() => d.close()), h('p', {}, s.off ? T.stOff : T.stLater), h('button', { type: 'button', class: 'main', onclick: async () => { d.close(); if (s.off) setLink({}); await push(); deviceDialog(); } }, s.off ? T.again : T.retry), codeForm(() => d.close())));
       return;
     }
     let sure = false;
     const del = h('button', { type: 'button', class: 'plain', onclick: async () => {
       if (!sure) { sure = true; del.textContent = T.delSure; return; }
-      try { const r = await call('DELETE', '/api/mine', s.key); if (r.status !== 200) throw 0; setLink({ off: true }); setStatus('off'); d.close(); toast(T.deleted); } catch { toast(T.offline); }
+      try { const r = await call('DELETE', '/api/mine', s.key); if (r.status !== 200) throw 0; store.set('google', false); setLink({ off: true }); setStatus('off'); d.close(); toast(T.deleted); } catch { toast(T.offline); }
     } }, T.del_);
-    const d = modal(T.devT, h('div', { class: 'sharebox' }, h('h2', {}, T.devT), h('p', {}, T.devScan), qr(baseUrl() + '#k=' + s.key),
+    const d = modal(T.devT, h('div', { class: 'sharebox' }, h('h2', {}, T.devT), googlePart(() => d.close()), h('p', {}, T.devScan), qr(baseUrl() + '#k=' + s.key),
       h('div', {}, h('b', {}, T.devCode), h('p', { class: 'code' }, Lib.showKey(s.key)), h('button', { type: 'button', onclick: () => copy(Lib.showKey(s.key), T.codeCopied) }, T.copyCode)),
       h('p', { class: 'hint' }, T.devWarn), codeForm(() => d.close()), del));
   }
@@ -439,6 +453,34 @@
       if (link().key === key) return;
       const d = modal(T.askT, h('div', { class: 'sharebox' }, h('h2', {}, T.askT), h('p', {}, T.ask), h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: () => { d.close(); use(); } }, T.yes), h('button', { type: 'button', onclick: () => d.close() }, T.cancel))));
     } catch { toast(T.offline); }
+  }
+
+  // ---- Google: your list hangs on your account, so a new phone finds it again ----
+  let googleOn = false;
+  const LOGIN = 'https://clever-hour.misterpicklestudios.workers.dev/v1/login/google', hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  async function goGoogle() {
+    const v = hex(crypto.getRandomValues(new Uint8Array(24))); store.set('verifier', v);
+    location.href = `${LOGIN}?challenge=${hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)))}&to=chaselist`;
+  }
+  async function backFromGoogle(ticket) {
+    const verifier = store.get('verifier', ''); store.set('verifier', '');
+    try {
+      const s = link(), own = s.key || Lib.newKey(), r = await call('POST', '/api/google', '', { ticket, verifier, key: own });
+      if (r.status !== 200) throw 0;
+      const { key } = r.body; store.set('google', true);
+      if (key !== s.key) { const use = await openCode(key); if (use) { await use(); toast(T.gHello); return; } setLink({ key, id: await Lib.publicId(key), rev: 0, base: EMPTY }); }
+      await push(); render(); toast(T.gHello);
+    } catch { toast(T.gFail); }
+  }
+  const googleButton = (cls) => googleOn && !store.get('google', false) ? h('button', { type: 'button', class: cls, onclick: () => goGoogle().catch(() => toast(T.gFail)) }, T.gIn) : null;
+  function googlePart(close) {
+    if (!store.get('google', false)) return googleOn ? h('div', {}, googleButton('main'), h('p', { class: 'hint' }, T.gWhy)) : null;
+    let sure = false; const out = h('button', { type: 'button', class: 'plain', onclick: async () => {
+      if (!sure) { sure = true; out.textContent = T.gOutSure; return; }
+      await push(); if (mine.items.length && status !== 'ok') { toast(T.offline); return; }
+      store.set('google', false); setLink({}); mine = { ...EMPTY }; store.set('list', mine); setStatus(''); close(); view = 'mine'; render();
+    } }, T.gOut);
+    return h('div', {}, h('p', {}, h('b', {}, '\u2713 ' + T.gOn)), out);
   }
 
   // ---- share ----
@@ -517,7 +559,7 @@
     T.tabs.forEach((t, i) => tabs.append(h('button', { type: 'button', onclick: () => pick(i) }, t)));
     pick(1);
     $app.replaceChildren(header('mine'), h('main', { class: 'home' },
-      h('section', { class: 'hero' }, h('div', { class: 'say' }, h('h1', {}, T.heroT), h('p', {}, T.heroP), form, h('p', { class: 'hint' }, T.searchHint), h('button', { type: 'button', class: 'plain', onclick: codeDialog }, T.have)), fan),
+      h('section', { class: 'hero' }, h('div', { class: 'say' }, h('h1', {}, T.heroT), h('p', {}, T.heroP), form, h('p', { class: 'hint' }, T.searchHint), h('div', { class: 'row' }, googleButton(''), h('button', { type: 'button', class: 'plain', onclick: codeDialog }, T.have))), fan),
       h('section', { class: 'sheet' }, h('div', { class: 'head' }, h('div', {}, h('h2', {}, T.ideasT), h('p', {}, T.ideasP)), tabs), row),
       h('section', { class: 'steps' }, h('h2', {}, T.stepsT), h('ol', {}, T.steps.map(([a, b]) => h('li', {}, h('h3', {}, a), h('p', {}, b)))))), footer());
   }
@@ -528,7 +570,7 @@
     const tiles = mine.items.map((i) => tile(i)), total = h('p', { class: 'total' });
     fillTotal(total, mine.items.slice(), tiles);
     $app.replaceChildren(header('mine'), h('main', {},
-      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.mine), total, h('p', { class: 'sync', role: 'status' })), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => show('search') }, T.add), h('button', { type: 'button', onclick: deviceDialog }, T.devices), h('button', { type: 'button', class: 'main', onclick: shareDialog }, T.share))),
+      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.mine), total, h('p', { class: 'sync', role: 'status' })), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => show('search') }, T.add), googleButton(''), h('button', { type: 'button', onclick: deviceDialog }, T.devices), h('button', { type: 'button', class: 'main', onclick: shareDialog }, T.share))),
       h('div', { class: 'binder' }, h('ul', { class: 'grid' }, tiles))), footer());
     setStatus(status);
   }
@@ -537,7 +579,9 @@
     const { form, input } = searchForm(() => { clearTimeout(t); run(); }, true);
     const pick = h('select', { 'aria-label': T.browse }, h('option', { value: '' }, T.allSets));
     const info = h('p', { class: 'hint', role: 'status' }, T.searchHint), grid = h('ul', { class: 'grid results' }), more = h('div', { class: 'more' });
-    getSets().then((S) => { pick.append(...S.slice().reverse().map((s) => h('option', { value: s.id }, s.name))); pick.value = lastSearch.set; }).catch(() => {});
+    const fillSets = () => getSets().then((S) => { pick.replaceChildren(h('option', { value: '' }, T.allSets), ...S.filter((s) => JA.is(s.id) === japanese()).reverse().map((s) => h('option', { value: s.id }, s.name))); pick.value = lastSearch.set; if (pick.selectedIndex < 0) pick.value = ''; }).catch(() => {});
+    fillSets();
+    const langs = h('div', { class: 'langs', role: 'group', 'aria-label': T.cardLang }, [[false, T.enCards], [true, T.jaCards]].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(v === japanese()), onclick: (e) => { if (v === japanese()) return; store.set('ja', v); e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); lastSearch.set = ''; pick.value = ''; fillSets(); run(); } }, l)));
 
     refreshMarks = () => grid.querySelectorAll('[data-id]').forEach((b) => {
       const on = !!onMine(b.dataset.id); b.classList.toggle('on', on);
@@ -570,7 +614,7 @@
     let t; input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 350); });
     pick.addEventListener('change', run);
     $app.replaceChildren(header('search'), h('main', {}, h('h1', {}, T.findT),
-      form, h('label', { class: 'browse' }, T.browse, pick), info, h('div', { class: 'binder' }, grid), more), footer());
+      form, h('div', { class: 'row under' }, langs, h('label', { class: 'browse' }, T.browse, pick)), info, h('div', { class: 'binder' }, grid), more), footer());
     if (lastSearch.text || lastSearch.set) getSets().catch(() => {}).then(run); else input.focus();
   }
 
@@ -622,15 +666,17 @@
   addEventListener('storage', (e) => { if (e.key === 'chaselist.list') { mine = Lib.cleanList(store.get('list', mine)); if (!location.hash && view === 'mine' && !document.querySelector('dialog[open]')) render(); } });
   // #k= brings a list from another device, #m= brings it from the old address; neither stays in the address bar
   function arrive() {
-    const k = location.hash.match(/^#k=([^&]+)/), m = location.hash.match(/^#m=([^&]+)/);
-    if (!k && !m) return false;
+    const k = location.hash.match(/^#k=([^&]+)/), m = location.hash.match(/^#m=([^&]+)/), g = location.hash.match(/^#login=([\w-]{10,100})$/);
+    if (!k && !m && !g) return false;
     history.replaceState(null, '', baseUrl()); view = 'mine'; render();
-    if (k) { const key = Lib.readKey(k[1]); key ? askToUse(key) : toast(T.badCode); }
+    if (g) backFromGoogle(g[1]);
+    else if (k) { const key = Lib.readKey(k[1]); key ? askToUse(key) : toast(T.badCode); }
     else Lib.decodeList(m[1]).then((l) => { mine = Lib.merge(EMPTY, mine, l); saveMine(); render(); toast(T.moved); }).catch(() => {});
     return true;
   }
   if (!arrive()) render();
   if (link().rev) pull(); else later(0);
+  fetch('/api/google').then((r) => r.json()).then((r) => { googleOn = r.ready === true; if (googleOn && !store.get('google', false) && !location.hash && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input')) render(); }).catch(() => {});
   navigator.storage?.persist?.().catch?.(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

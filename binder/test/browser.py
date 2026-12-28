@@ -16,7 +16,7 @@ def watch(ctx, name, errs):
         q = r.request.url
         if '/cards/' in q: i = q.split('/')[-1]; r.fulfill(json=dict(id=i, name='Venusaur', localId=i[-3:], image=f'https://assets.tcgdex.net/en/sv/sv08/{i[-3:]}', variants=dict(normal=True, reverse=True), pricing=dict(cardmarket=dict(idProduct=5, trend=2.5, **{'trend-holo': 4}))), headers={'access-control-allow-origin': '*'})
         else: r.fulfill(json=[dict(id=f'sv08-{n:03}', name='Venusaur', localId=f'{n:03}', image=f'https://assets.tcgdex.net/en/sv/sv08/{n:03}') for n in (2, 12, 22)] + [dict(id='A1-004', name='Venusaur', localId='004')], headers={'access-control-allow-origin': '*'})
-    ctx.route('https://api.tcgdex.net/**', api); ctx.route('**/cards.bin', lambda r: r.fulfill(body=(out / 'cards.bin').read_bytes(), content_type='application/octet-stream'))
+    ctx.route('https://api.tcgdex.net/**', api); ctx.route(re.compile(r'/cards(-ja)?\.bin$'), lambda r: r.fulfill(body=(out / 'cards.bin').read_bytes(), content_type='application/octet-stream'))
     p = ctx.new_page(); p.on('pageerror', lambda e: errs.append(f'{name}: {e}')); p.on('console', lambda m: errs.append(f'{name}: {m.text}') if m.type == 'error' and '404' not in m.text else None); return p
 errs = []
 def camera(b):
@@ -66,10 +66,21 @@ try:
         for w, want in (('Porygon2', 'name=Porygon2'), ('mew 151', 'name=mew&localId=151'), ('pikachu 025/165', 'name=pikachu&localId=25'), ('#007', 'localId=7'), ('TG12', 'localId=TG12'), ('mr. mime', 'name=mr.%20mime')): pc.get_by_placeholder('Name, for').fill(w); pc.wait_for_timeout(600); assert asked[-1] == want, (w, asked[-1])
         brief = lambda i, n: dict(id=i, name=n, localId=i.split('-')[1]); cp.route('https://api.tcgdex.net/v2/en/cards?**', lambda r: r.fulfill(json=[brief('sv08-151', 'Mewtwo ex'), brief('sv03.5-151', 'Mew ex'), brief('sv08-1510', 'Mew')], headers={'access-control-allow-origin': '*'}))
         pc.get_by_placeholder('Name, for').fill('mew  151'); expect(pc.locator('.cell > b')).to_have_text(['Mew ex', 'Mewtwo ex']); cp.unroute('https://api.tcgdex.net/v2/en/cards?**')
+        # Japanese: own sets, own versions, and on to the wishlist
+        cp.route('https://api.tcgdex.net/v2/ja/cards?**', lambda r: r.fulfill(json=[dict(id='SV2a-005', name='リザードンex', localId='005'), dict(id='S8b-005', name='リザードンV', localId='005'), dict(id='CS1a-005', name='リザードンex', localId='005')], headers={'access-control-allow-origin': '*'}))
+        pc.goto(URL + '#/sets'); pc.get_by_role('button', name='Japanese', exact=True).click(); expect(pc.locator('.settile')).to_have_count(2); shot(pc, 'ja-sets'); pc.get_by_placeholder('Find a set').fill('climax'); expect(pc.locator('.settile')).to_have_count(1); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
+        pc.get_by_role('tab').nth(1).click(); expect(pc.get_by_role('tab').nth(1)).to_contain_text('/195'); expect(pc.locator('.pocket').first).to_have_attribute('aria-label', re.compile('001 Ivysaur')); pc.locator('.pocket.out').nth(2).click(); expect(pc.locator('.pocket.in')).to_have_count(1); shot(pc, 'ja-binder')
+        pc.locator('.pocket.in').first.click(); expect(pc.locator('dialog .jname')).to_have_text('フシギソウ'); expect(pc.locator('dialog .where')).to_contain_text('Pokémon Card 151 (Japanese)'); pc.keyboard.press('Escape')
+        pc.locator('.more summary').click()
+        with cp.expect_page() as pop: pc.get_by_role('button', name='Send missing to Chaselist').click()
+        pop.value.wait_for_url('**#m=*'); link = pop.value.url.split('#m=')[1]; pop.value.close(); got = subprocess.run(['node', '-e', f"require('{pathlib.Path(__file__).parent}/../../site/lib.js').decodeList('{link}').then((l)=>console.log(l.items[0].id, l.items.some((i)=>i.version==='reverse.foil-masterball')))"], capture_output=True, text=True).stdout; assert got.strip() == 'ja.SV2a-001 true', got
+        pc.goto(URL + '#/set/ja.S8b'); expect(pc.locator('.pocket .blank').first).to_contain_text('フシギソウ'); shot(pc, 'ja-nophoto')
+        pc.goto(URL + '#/find'); pc.get_by_placeholder('Name, for').fill('charizard'); expect(pc.locator('.cell > b')).to_have_text(['Charizard ex', 'Charizard V']); pc.get_by_placeholder('Name, for').fill('charizard ex'); expect(pc.locator('.cell > b')).to_have_text(['Charizard ex']); shot(pc, 'ja-find')
+        pc.goto(URL + '#/'); expect(pc.locator('.cover .jp')).to_have_count(1); shot(pc, 'ja-shelf'); pc.goto(URL + '#/sets'); pc.get_by_role('button', name='English', exact=True).click(); expect(pc.locator('.settile')).to_have_count(2)
         # link the phone, both live
         pc.goto(URL + '#/you'); pc.get_by_role('button', name='Show a code').click(); code = pc.locator('.code').inner_text(); shot(pc, 'pc-code')
         ph.goto(URL + '#join=' + code.replace(' ', '')); ph.get_by_role('button', name='Koppel', exact=True).click(); expect(ph.locator('#toast')).to_contain_text('Gekoppeld'); expect(pc.locator('dialog')).to_have_count(0); shot(ph, 'phone-you'); fits(ph, 'you'); shot(pc, 'pc-you')
-        ph.get_by_role('link', name='Kast').click(); expect(ph.locator('.sum')).to_contain_text('€'); shot(ph, 'phone-shelf'); fits(ph, 'shelf'); ph.locator('.binder').first.click(); expect(ph.locator('.pocket.in').first).to_be_visible(); shot(ph, 'phone-binder'); fits(ph, 'binder')
+        ph.get_by_role('link', name='Kast').click(); expect(ph.locator('.sum')).to_contain_text('€'); shot(ph, 'phone-shelf'); fits(ph, 'shelf'); ph.locator('.binder[href="#/set/sv03.5"]').click(); expect(ph.locator('.pocket.in').first).to_be_visible(); shot(ph, 'phone-binder'); fits(ph, 'binder')
         pc.goto(URL + '#/set/sv03.5'); pc.get_by_role('tab').first.click(); expect(pc.locator('.page .pocket')).to_have_count(9)
         ph.goto(URL + '#/find'); ph.get_by_placeholder('Naam').fill('venusaur'); expect(ph.locator('.cell')).to_have_count(3); shot(ph, 'phone-find'); fits(ph, 'find')
         ph.evaluate("Store.set({'c:sv03.5-092|holo': 1})"); expect(pc.locator('[data-id="sv03.5-092"].in')).to_be_visible(timeout=4000); expect(pc.locator('#toast')).to_contain_text('other device'); shot(pc, 'pc-live')
@@ -84,7 +95,7 @@ try:
         pc.get_by_role('button', name='Fill by number').click(); pc.get_by_placeholder('1-9, 12').fill('1-95'); pc.get_by_role('button', name='Put them in').click(); expect(pc.locator('.won')).to_contain_text('Complete'); pc.wait_for_timeout(500); pc.screenshot(path=str(out / 'pc-complete.png'))
         pc.goto(URL + '#/'); shot(pc, 'pc-shelf'); fits(pc, 'shelf')
         # signing out empties this device only, a reload keeps the rest
-        ph.goto(URL + '#/you'); ph.get_by_role('button', name='Log hier uit').click(); ph.locator('dialog').get_by_role('button', name='Log hier uit').click(); ph.goto(URL + '#/'); expect(ph.get_by_text('Je kaarten verdienen een map')).to_be_visible(); pc.reload(); expect(pc.locator('.binder')).to_have_count(2)
+        ph.goto(URL + '#/you'); ph.get_by_role('button', name='Log hier uit').click(); ph.locator('dialog').get_by_role('button', name='Log hier uit').click(); ph.goto(URL + '#/'); expect(ph.get_by_text('Je kaarten verdienen een map')).to_be_visible(); pc.reload(); expect(pc.locator('.binder')).to_have_count(3)
         b.close()
     print('\n'.join(errs) or 'all good'); sys.exit(1 if errs else 0)
 finally: server.send_signal(signal.SIGTERM); server.wait()

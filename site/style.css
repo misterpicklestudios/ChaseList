@@ -99,3 +99,5 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: .1rem 1rem; } dt { col
 .plain { background: none; border: 0; padding: 0; min-height: 2.5rem; text-decoration: underline; color: inherit; justify-self: start; } .plain:hover { background: none; } .hero .plain { color: var(--chalk); } .sharebox .plain { color: #a32318; }
 .qr { width: min(100%, 15rem); background: #fff; border: 2px solid var(--line); border-radius: 10px; } .code { font: 600 1.25rem/1.4 Barlow, sans-serif; letter-spacing: .03em; margin: .2rem 0 .6rem; overflow-wrap: anywhere; user-select: all; } .sharebox .row > input { flex: 1; min-width: 10rem; }
 .secret { max-width: 24rem; display: grid; gap: .6rem; justify-items: start; } [hidden] { display: none !important; }
+
+.row.under { align-items: center; margin-top: .8rem; } .langs { display: flex; } .langs button { border-radius: 0; background: none; color: var(--chalk); border-color: var(--mat3); } .langs button:first-child { border-radius: 8px 0 0 8px; } .langs button:last-child { border-radius: 0 8px 8px 0; border-left: 0; } .langs button[aria-pressed=true] { background: var(--t1); color: var(--ink); border-color: var(--t1); }

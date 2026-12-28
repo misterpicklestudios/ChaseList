@@ -24,7 +24,7 @@
   }
 
   const versionKey = (d) =>
-    [d.type, d.subtype, d.size, ...[].concat(d.stamp || [])]
+    [d.type, d.subtype, d.size, d.foil && 'foil-' + d.foil, ...[].concat(d.stamp || [])]
       .filter((x) => x && x !== 'unlimited' && x !== 'standard')
       .map((x) => String(x).toLowerCase().replace(/[^a-z0-9-]+/g, '-'))
       .join('.') || 'normal';
@@ -36,7 +36,9 @@
     const hasPrice = (d) => d.pricing && (d.pricing.cardmarket || d.pricing.tcgplayer);
     const detailed = card.variants_detailed || [];
     const priced = detailed.filter(hasPrice);
-    (priced.length ? priced : detailed).forEach((d) => add(versionKey(d), hasPrice(d) ? d.pricing : priced.length ? null : card.pricing));
+    // Of an English card only the versions with a price are shown; a Japanese one has fewer, and they all count
+    const plain = (d) => !d.foil && !d.subtype && ![].concat(d.stamp || []).length;
+    (priced.length && !card.id?.startsWith('ja.') ? priced : detailed).forEach((d) => add(versionKey(d), hasPrice(d) ? d.pricing : priced.length && !plain(d) ? null : card.pricing));
     if (!list.length) {
       const v = card.variants || {};
       ['normal', 'holo', 'reverse'].forEach((k) => v[k] && add(k, card.pricing));
@@ -49,7 +51,9 @@
 
   function prices(card, key) {
     const all = versions(card);
-    const ver = all.find((v) => v.key === key) || all[0];
+    const bareKey = (k) => k.split('.').filter((p) => !p.startsWith('foil-')).join('.');
+    // Lists from before the foil patterns had a name: take the version that is the same without it
+    const ver = all.find((v) => v.key === key) || (key && all.find((v) => bareKey(v.key) === bareKey(key))) || all[0];
     const parts = ver.key.split('.');
     const type = parts[0], first = parts.includes('1st-edition');
     const cm = ver.pricing?.cardmarket, tp = ver.pricing?.tcgplayer;
@@ -159,8 +163,8 @@
     return cleanList({ name: local.name && local.name !== base.name ? local.name : remote.name, items });
   }
   // Only what the site needs from a card
-  const trimCard = (c) => ({ id: c.id, name: c.name, localId: c.localId, image: c.image, rarity: c.rarity, set: { name: c.set?.name, total: c.set?.cardCount?.official }, variants: c.variants, pricing: c.pricing,
-    variants_detailed: (c.variants_detailed || []).map(({ type, subtype, size, stamp, pricing }) => ({ type, subtype, size, stamp, pricing })) });
+  const trimCard = (c) => ({ id: c.id, name: c.name, ...(c.jp && { jp: c.jp }), localId: c.localId, image: c.image, rarity: c.rarity, set: { name: c.set?.name, total: c.set?.cardCount?.official }, variants: c.variants, pricing: c.pricing,
+    variants_detailed: (c.variants_detailed || []).map(({ type, subtype, size, foil, stamp, pricing }) => ({ type, subtype, size, foil, stamp, pricing })) });
 
   const Lib = { setIdOf, isReal, bare, parseQuery, versions, prices, cleanList, encodeList, decodeList, newKey, readKey, showKey, publicId, itemKey, sameList, merge, trimCard };
   if (typeof module !== 'undefined') module.exports = Lib; else root.Lib = Lib;

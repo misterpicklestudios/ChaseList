@@ -84,7 +84,7 @@ const Store = (() => {
   const json = async (path) => { for (let i = 0; ; i++) { try { const r = await fetch(path); if (r.ok) return await r.json(); throw Object.assign(new Error('http'), { status: r.status }); } catch (e) { if (i > 1 || e.status === 404) throw e; await new Promise((f) => setTimeout(f, 1200 * (i + 1))); } } };
   let setsOnce = null;
   const sets = () => (setsOnce ||= (async () => {
-    const old = await kept('sets'), load = json('/api/sets').then((v) => { keep('sets', v); return v; });
+    const old = await kept('sets2'), load = Promise.all([json('/api/sets'), json('/api/sets?of=ja').catch(() => null)]).then(([en, ja]) => { const v = en.concat(ja || (old?.v || []).filter((s) => JA.is(s.id))); if (ja) keep('sets2', v); return v; });
     if (old) { load.catch(() => 0); return old.v; } return load.catch((e) => { setsOnce = null; throw e; });
   })());
   async function loadSet(id, step) {

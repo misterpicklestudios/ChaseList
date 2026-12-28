@@ -1,12 +1,12 @@
 // Makes cards.bin: for every card with a picture 64 small numbers to recognise it by. No picture is stored in it.
-// node build.mjs <folder for downloaded pictures> <cards.bin>
+// node build.mjs <folder for downloaded pictures> <cards.bin> [ja]   ja: the Japanese cards
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import sharp from 'sharp';
-const require = createRequire(import.meta.url), See = require('../site/see.js'), Core = require('../site/core.js'), { rng, photo, learn, printOf } = require('./learn.js');
-const [dir, out] = process.argv.slice(2); mkdirSync(dir, { recursive: true });
+const require = createRequire(import.meta.url), See = require('../site/see.js'), Core = require('../site/core.js'), JA = require('../site/ja.js'), { rng, photo, learn, printOf } = require('./learn.js');
+const [dir, out, lang = 'en'] = process.argv.slice(2); mkdirSync(dir, { recursive: true });
 const get = async (url) => { for (let i = 0; ; i++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(20000) }); if (r.status === 404) return null; if (r.ok) return r; throw new Error(r.status); } catch (e) { if (i > 4) throw e; await new Promise((f) => setTimeout(f, 1500 * 2 ** i)); } } };
-const list = (await (await get('https://api.tcgdex.net/v2/en/cards')).json()).filter((c) => c.image && Core.isReal(Core.setIdOf(c.id)));
+const list = (await (await get(`https://api.tcgdex.net/v2/${lang}/cards`)).json()).filter((c) => c.image && (lang === 'ja' ? !JA.skip(Core.setIdOf(c.id)) : Core.isReal(Core.setIdOf(c.id)))).map((c) => (lang === 'ja' ? JA.card(c) : c));
 console.log(list.length, 'cards with a picture');
 const file = (c) => `${dir}/${encodeURIComponent(c.id)}.webp`;
 let todo = list.filter((c) => !existsSync(file(c))), fresh = 0, gone = 0; console.log(todo.length, 'to download');
@@ -39,4 +39,4 @@ own.sort((a, b) => a - b); strange.sort((a, b) => a - b); const n = test.length,
 console.log(`right card ${(top / n * 100).toFixed(1)}%, in the first five ${(five / n * 100).toFixed(1)}%, right name ${(name / n * 100).toFixed(1)}%, right with the set chosen ${(inSet / n * 100).toFixed(1)}%, ${(ms / n).toFixed(0)} ms`);
 console.log('distance of the right card: half', q(own, 0.5), '90%', q(own, 0.9), '98%', q(own, 0.98), '| of the nearest wrong one: 1%', q(strange, 0.01), '5%', q(strange, 0.05), 'half', q(strange, 0.5));
 if (top / n < 0.8) throw new Error('too weak');
-const bytes = packOf({ limit: +q(own, 0.97), made: new Date().toISOString().slice(0, 10) }); writeFileSync(out, bytes); console.log(`::notice::cards.bin ${(bytes.length / 1e6).toFixed(2)} MB, ${ids.length} cards, right ${(top / n * 100).toFixed(1)}%, name ${(name / n * 100).toFixed(1)}%, in set ${(inSet / n * 100).toFixed(1)}%, limit ${q(own, 0.97)}`);
+const bytes = packOf({ limit: +q(own, 0.97), made: new Date().toISOString().slice(0, 10) }); writeFileSync(out, bytes); console.log(`::notice::${lang} ${(bytes.length / 1e6).toFixed(2)} MB, ${ids.length} cards, right ${(top / n * 100).toFixed(1)}%, name ${(name / n * 100).toFixed(1)}%, in set ${(inSet / n * 100).toFixed(1)}%, limit ${q(own, 0.97)}`);
