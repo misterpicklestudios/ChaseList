@@ -1,0 +1,75 @@
+"""Plays Binderful on a PC and a phone at the same time, against the real server. Usage: python3 test/browser.py [folder for pictures]"""
+import pathlib, re, signal, subprocess, sys
+from playwright.sync_api import sync_playwright, expect
+out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/binder'); out.mkdir(exist_ok=True)
+server = subprocess.Popen(['node', 'test/run.mjs', 'stay', '8793'], cwd=pathlib.Path(__file__).parent.parent / 'server', stdout=subprocess.PIPE, text=True)
+assert 'ready' in server.stdout.readline(); URL = 'http://localhost:8793/'
+LOGO = {'sv03.5': '151', 'sv08': 'SURGING SPARKS'}
+def img(route):
+    u = route.request.url; n = int(re.search(r'/(\d+)/', u[-14:] if 'logo' not in u else '/1/').group(1)) if 'logo' not in u else 0; hue = n * 47 % 360
+    if 'logo' in u: s = f'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="90" viewBox="0 0 240 90"><text x="120" y="62" font-size="{54 if "03.5" in u else 30}" font-family="Arial" font-weight="900" text-anchor="middle" fill="#fff">{LOGO[u.split("/")[-2]]}</text></svg>'
+    else: s = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 337"><rect width="245" height="337" rx="11" fill="#e8d15a"/><rect x="9" y="9" width="227" height="319" rx="5" fill="hsl({hue} 55% 60%)"/><rect x="20" y="42" width="205" height="128" fill="hsl({(hue+40)%360} 70% 82%)"/><circle cx="{80 + n * 13 % 90}" cy="{100 + n % 3 * 8}" r="{30 + n % 5 * 5}" fill="hsl({(hue+180)%360} 55% 50%)"/><rect x="20" y="190" width="190" height="9" fill="#0005"/><rect x="20" y="210" width="150" height="9" fill="#0005"/><rect x="20" y="230" width="170" height="9" fill="#0005"/></svg>'
+    route.fulfill(content_type='image/svg+xml', headers={'access-control-allow-origin': '*'}, body=s)
+def watch(ctx, name, errs):
+    ctx.route('https://assets.tcgdex.net/**', img); ctx.route('https://api.frankfurter.dev/**', lambda r: r.fulfill(json={'rates': {'USD': 1.1}}, headers={'access-control-allow-origin': '*'}))
+    def api(r):
+        q = r.request.url
+        if '/cards/' in q: i = q.split('/')[-1]; r.fulfill(json=dict(id=i, name='Venusaur', localId=i[-3:], image=f'https://assets.tcgdex.net/en/sv/sv08/{i[-3:]}', variants=dict(normal=True, reverse=True), pricing=dict(cardmarket=dict(idProduct=5, trend=2.5, **{'trend-holo': 4}))), headers={'access-control-allow-origin': '*'})
+        else: r.fulfill(json=[dict(id=f'sv08-{n:03}', name='Venusaur', localId=f'{n:03}', image=f'https://assets.tcgdex.net/en/sv/sv08/{n:03}') for n in (2, 12, 22)] + [dict(id='A1-004', name='Venusaur', localId='004')], headers={'access-control-allow-origin': '*'})
+    ctx.route('https://api.tcgdex.net/**', api); ctx.route('**/cards.bin', lambda r: r.fulfill(body=(out / 'cards.bin').read_bytes(), content_type='application/octet-stream'))
+    p = ctx.new_page(); p.on('pageerror', lambda e: errs.append(f'{name}: {e}')); p.on('console', lambda m: errs.append(f'{name}: {m.text}') if m.type == 'error' and '404' not in m.text else None); return p
+errs = []
+def camera(b):
+    """Draws the made-up cards, learns them like scan/build.mjs does, and films number 007 on a table"""
+    import io, json
+    from PIL import Image, ImageFilter
+    p = b.new_page(viewport=dict(width=245, height=337)); raw = []
+    for n in range(1, 95):
+        class R: request = type('Q', (), dict(url=f'https://assets.tcgdex.net/en/sv/sv03.5/{n:03}/low.webp')); fulfill = lambda self=None, **k: raw.append(k['body'])
+        R.fulfill = staticmethod(lambda **k: raw.append(k['body'])); img(R); p.set_content('<body style="margin:0">' + raw.pop().replace('<svg ', '<svg width="245" height="337" ')); raw_png = p.screenshot(); im = Image.open(io.BytesIO(raw_png)).convert('RGBA'); (out / f'c{n:03}.rgba').write_bytes(im.tobytes())
+        if n == 7: seven = im
+    p.close(); js = pathlib.Path(__file__).parent
+    subprocess.run(['node', '-e', f"""const fs=require('fs'),S=require('{js}/../site/see.js'),L=require('{js}/../scan/learn.js');const c=[...Array(94)].map((_,i)=>({{width:245,height:337,data:new Uint8ClampedArray(fs.readFileSync('{out}/c'+String(i+1).padStart(3,'0')+'.rgba'))}}));const p=L.learn(c),q=new Float32Array(94*64);c.forEach((x,i)=>q.set(L.printOf(x,p),i*64));fs.writeFileSync('{out}/cards.bin',S.pack(c.map((_,i)=>'sv03.5-'+String(i+1).padStart(3,'0')),p,q,{{limit:8}}))"""], check=True)
+    table = Image.new('RGB', (1280, 720), (92, 70, 52)); s = seven.convert('RGB').resize((390, 536)).rotate(-2, expand=True, fillcolor=(92, 70, 52)); table.paste(s, (640 - s.width // 2 + 8, 338 - s.height // 2)); table = table.filter(ImageFilter.GaussianBlur(1.2)); table.save(out / 'table.jpg', quality=80)
+    (out / 'cam.mjpeg').write_bytes((out / 'table.jpg').read_bytes() * 30)
+try:
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(); camera(b); b.close(); b = pw.chromium.launch(args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', f'--use-file-for-fake-video-capture={out}/cam.mjpeg'])
+        cp = b.new_context(viewport=dict(width=1440, height=900), locale='en-GB', service_workers='block'); cm = b.new_context(viewport=dict(width=390, height=844), device_scale_factor=2, has_touch=True, is_mobile=True, locale='nl-BE', service_workers='block')
+        pc, ph = watch(cp, 'pc', errs), watch(cm, 'phone', errs); shot = lambda p, n: (p.wait_for_timeout(700), p.screenshot(path=str(out / f'{n}.png')))
+        def fits(p, n): assert p.evaluate('document.documentElement.scrollWidth <= innerWidth'), n + ' is too wide'
+        pc.goto(URL); expect(pc.get_by_text('Your cards deserve a binder')).to_be_visible(); shot(pc, 'pc-empty'); ph.goto(URL); shot(ph, 'phone-empty'); fits(ph, 'empty')
+        pc.get_by_role('link', name='Pick a set').click(); expect(pc.locator('.settile')).to_have_count(2); shot(pc, 'pc-sets'); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
+        expect(pc.locator('.pocket.out')).to_have_count(9); fits(pc, 'binder')
+        # ticking, undo and quantity
+        pc.locator('.pocket').first.click(); expect(pc.locator('.pocket.in')).to_have_count(1); pc.get_by_role('button', name='Undo').click(); expect(pc.locator('.pocket.in')).to_have_count(0)
+        pc.get_by_role('button', name='Fill by number').click(); pc.get_by_placeholder('1-9, 12').fill('1-7, 9, 9r, 12, 14-30r, 3m, 10h, 85, 91, 777'); pc.get_by_role('button', name='Put them in').click()
+        expect(pc.locator('#toast')).to_contain_text('Not found: 777'); expect(pc.get_by_role('tab').nth(0)).to_contain_text('29/95'); shot(pc, 'pc-set')
+        pc.get_by_role('tab', name=re.compile('^Master')).click(); expect(pc.get_by_role('tab').nth(1)).to_have_attribute('aria-selected', 'true'); shot(pc, 'pc-master')
+        for _ in range(2): pc.keyboard.press('ArrowRight'); pc.wait_for_timeout(250); pc.screenshot(path=str(out / 'pc-turn.png')); pc.wait_for_timeout(700)
+        expect(pc.locator('.pager .where')).to_contain_text('Page 5'); shot(pc, 'pc-master2'); pc.get_by_role('tab', name=re.compile('Grand')).click(); total = pc.get_by_role('tab').nth(2).inner_text(); assert '/209' in total, total
+        pc.get_by_role('button', name='List', exact=True).click(); pc.get_by_role('button', name='Missing', exact=True).click(); shot(pc, 'pc-missing'); n = pc.locator('.cell').count(); pc.locator('.cell .pocket').first.click(); expect(pc.locator('.cell')).to_have_count(n - 1)
+        pc.get_by_role('button', name='Have', exact=True).click(); pc.locator('.cell .pocket').nth(2).click(); expect(pc.locator('dialog .ver')).to_have_count(3); pc.locator('.ver').nth(0).get_by_role('button', name='One more').click(); expect(pc.locator('.ver output').first).to_have_text('2'); shot(pc, 'pc-card'); pc.keyboard.press('Escape')
+        pc.get_by_role('button', name='Binder', exact=True).click()
+        # link the phone, both live
+        pc.goto(URL + '#/you'); pc.get_by_role('button', name='Show a code').click(); code = pc.locator('.code').inner_text(); shot(pc, 'pc-code')
+        ph.goto(URL + '#join=' + code.replace(' ', '')); ph.get_by_role('button', name='Koppel', exact=True).click(); expect(ph.locator('#toast')).to_contain_text('Gekoppeld'); expect(pc.locator('dialog')).to_have_count(0); shot(ph, 'phone-you'); fits(ph, 'you'); shot(pc, 'pc-you')
+        ph.get_by_role('link', name='Kast').click(); expect(ph.locator('.sum')).to_contain_text('€'); shot(ph, 'phone-shelf'); fits(ph, 'shelf'); ph.locator('.binder').first.click(); expect(ph.locator('.pocket.in').first).to_be_visible(); shot(ph, 'phone-binder'); fits(ph, 'binder')
+        pc.goto(URL + '#/set/sv03.5'); pc.get_by_role('tab').first.click(); expect(pc.locator('.page .pocket')).to_have_count(9)
+        ph.goto(URL + '#/find'); ph.get_by_placeholder('Naam').fill('venusaur'); expect(ph.locator('.cell')).to_have_count(3); shot(ph, 'phone-find'); fits(ph, 'find')
+        ph.evaluate("Store.set({'c:sv03.5-092|holo': 1})"); expect(pc.locator('[data-id="sv03.5-092"].in')).to_be_visible(timeout=4000); expect(pc.locator('#toast')).to_contain_text('other device'); shot(pc, 'pc-live')
+        cm.set_offline(True); ph.evaluate("Store.set({'c:sv03.5-093|holo': 1})"); ph.wait_for_timeout(500); cm.set_offline(False); expect(pc.locator('[data-id="sv03.5-093"].in')).to_be_visible(timeout=15000)
+        ph.goto(URL + '#/set/sv03.5'); ph.wait_for_timeout(800); ph.locator('.pager button').last.click(); ph.wait_for_timeout(800); expect(ph.locator('.pager')).to_contain_text('van 11'); ph.locator('.pocket').nth(1).click(); shot(ph, 'phone-page')
+        ph.locator('.pocket.in').first.click(); expect(ph.locator('dialog.card')).to_be_visible(); shot(ph, 'phone-card'); ph.keyboard.press('Escape')
+        ph.goto(URL + '#/scan'); shot(ph, 'phone-scan'); fits(ph, 'scan'); before = ph.evaluate("Store.get('c:sv03.5-007|reverse') || 0")
+        if ph.get_by_role('button', name='Zet de camera aan').is_visible(): ph.get_by_role('button', name='Zet de camera aan').click()
+        expect(ph.locator('.hitcard h2')).to_have_text('Wartortle', timeout=20000); shot(ph, 'phone-hit'); fits(ph, 'hit'); ph.locator('.chips button', has_text='Reverse holo').first.click(); ph.get_by_role('button', name='Steek erin').click(); pc.wait_for_timeout(700); assert pc.evaluate("Store.get('c:sv03.5-007|reverse')") == before + 1, 'the PC did not get the scanned card'
+        ph.locator('input[type=file]').set_input_files(str(out / 'table.jpg')); expect(ph.locator('.hitcard h2')).to_have_text('Wartortle', timeout=20000); shot(ph, 'phone-scanned')
+        # complete a set
+        pc.get_by_role('button', name='Fill by number').click(); pc.get_by_placeholder('1-9, 12').fill('1-95'); pc.get_by_role('button', name='Put them in').click(); expect(pc.locator('.won')).to_contain_text('Complete'); pc.wait_for_timeout(500); pc.screenshot(path=str(out / 'pc-complete.png'))
+        pc.goto(URL + '#/'); shot(pc, 'pc-shelf'); fits(pc, 'shelf')
+        # signing out empties this device only, a reload keeps the rest
+        ph.goto(URL + '#/you'); ph.get_by_role('button', name='Log hier uit').click(); ph.locator('dialog').get_by_role('button', name='Log hier uit').click(); ph.goto(URL + '#/'); expect(ph.get_by_text('Je kaarten verdienen een map')).to_be_visible(); pc.reload(); expect(pc.locator('.binder')).to_have_count(2)
+        b.close()
+    print('\n'.join(errs) or 'all good'); sys.exit(1 if errs else 0)
+finally: server.send_signal(signal.SIGTERM); server.wait()

@@ -1,0 +1,230 @@
+import { DurableObject } from 'cloudflare:workers';
+import Core from '../../site/core.js';
+
+const DAY = 864e5, FRESH = 20 * 36e5, PART = 40, MAX_ENTRIES = 60000;
+const ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+class Refused extends Error { constructor(status, why) { super(why); this.status = status; } }
+const reply = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'cache-control': 'no-store', ...headers } });
+const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const random = (n, abc = ABC) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => abc[b % 32]).join('');
+const cookie = (value, age) => `__Host-binderful=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`;
+
+// ---- card data: TCGdex, kept for most of a day so a whole set opens fast ----
+async function cached(env, key, make) {
+  const row = await env.DB.prepare('SELECT v, t FROM cache WHERE k = ?').bind(key).first();
+  if (row && Date.now() - row.t < FRESH) return row.v;
+  try {
+    const v = JSON.stringify(await make());
+    await env.DB.prepare('INSERT INTO cache (k, v, t) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET v = ?2, t = ?3').bind(key, v, Date.now()).run();
+    return v;
+  } catch (e) {
+    if (row) return row.v; // the source is down: yesterday's cards are better than none
+    throw e instanceof Refused ? e : new Refused(502, 'cards-unreachable');
+  }
+}
+async function dex(env, path) {
+  const r = await fetch(`${env.DEX || 'https://api.tcgdex.net/v2/en'}/${path}`, { signal: AbortSignal.timeout(15000) });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`tcgdex ${r.status}`);
+  return r.json();
+}
+const allSets = (env) => cached(env, 'sets', async () => {
+  const series = (await dex(env, 'series')).filter((s) => s.id !== 'tcgp');
+  const full = await Promise.all(series.map((s) => dex(env, `series/${encodeURIComponent(s.id)}`)));
+  const out = full.flatMap((s) => (s?.sets || []).filter((x) => Core.isReal(x.id)).map((x) => ({ id: x.id, name: x.name, serie: s.name, logo: x.logo || '', symbol: x.symbol || '', date: x.releaseDate || s.releaseDate || '', official: x.cardCount?.official || 0, total: x.cardCount?.total || 0 })));
+  if (!out.length) throw new Error('no sets');
+  return out;
+});
+const setCards = (env, id) => cached(env, `list:${id}`, async () => {
+  const s = await dex(env, `sets/${encodeURIComponent(id)}`);
+  if (!s) throw new Refused(404, 'no-set');
+  return { id, name: s.name, date: s.releaseDate || '', logo: s.logo || '', symbol: s.symbol || '', official: s.cardCount?.official || 0, ids: s.cards.map((c) => [c.id, c.name, c.localId, c.image || '']) };
+});
+const part = (env, id, n) => cached(env, `part:${id}:${n}`, async () => {
+  const { ids } = JSON.parse(await setCards(env, id)), mine = ids.slice(n * PART, (n + 1) * PART);
+  if (!mine.length) throw new Refused(404, 'no-part');
+  const cards = await Promise.all(mine.map(([cid]) => dex(env, `cards/${encodeURIComponent(cid)}`)));
+  // A card the source lists but cannot show in full still gets its pocket
+  return cards.map((c, i) => Core.trim(c || { id: mine[i][0], name: mine[i][1], localId: mine[i][2], image: mine[i][3] }));
+});
+
+// ---- who is this ----
+async function session(request, env) {
+  const token = (request.headers.get('cookie') || '').match(/(?:^|; )__Host-binderful=([\w-]{40})/)?.[1];
+  if (!token) return null;
+  const h = await hash(token), row = await env.DB.prepare('SELECT account FROM sessions WHERE hash = ?').bind(h).first();
+  return row && { account: row.account, hash: h };
+}
+async function open(env, account) {
+  const token = random(40);
+  await env.DB.prepare('INSERT INTO sessions (hash, account, created) VALUES (?, ?, ?)').bind(await hash(token), account, Date.now()).run();
+  return { 'set-cookie': cookie(token, 34560000) };
+}
+async function newAccount(env) {
+  const id = random(24);
+  await env.DB.prepare('INSERT INTO accounts (id, created) VALUES (?, ?)').bind(id, Date.now()).run();
+  return id;
+}
+const hasGoogle = (env, account) => env.DB.prepare('SELECT 1 AS x FROM logins WHERE account = ?').bind(account).first().then(Boolean);
+const box = (env, account) => env.BINDER.get(env.BINDER.idFromName(account));
+// The sign-in lives in the server of Clever Hour. An older one does not know this question yet: then the button stays away.
+let ready = { t: 0, v: false };
+async function googleReady(env) {
+  if (Date.now() - ready.t > (ready.v ? 36e5 : 6e4)) {
+    const v = await env.LOGIN.fetch('https://login/v1/login/google/who', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"app":"binderful"}' }).then((r) => r.status === 422, () => false);
+    ready = { t: Date.now(), v };
+  }
+  return ready.v;
+}
+// A device leaves an account without a Google login for one that has it: its other devices come along
+async function moveInto(env, from, into) {
+  if (!from || from === into || (await hasGoogle(env, from))) return;
+  const items = await box(env, from).everything();
+  for (let i = 0; i < items.length; i += 2000) await box(env, into).put(items.slice(i, i + 2000));
+  await env.DB.batch([
+    env.DB.prepare('UPDATE sessions SET account = ?2 WHERE account = ?1').bind(from, into),
+    env.DB.prepare('DELETE FROM links WHERE account = ?').bind(from),
+    env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(from),
+  ]);
+  await box(env, from).close(true);
+}
+
+async function api(request, env, url) {
+  const path = `${request.method} ${url.pathname}`, ip = request.headers.get('cf-connecting-ip') || 'local';
+  const limit = async (l) => { if (l && !env.DEX && !(await l.limit({ key: ip })).success) throw new Refused(429, 'slow-down'); };
+  if (path === 'GET /api/health') return reply({ ok: true });
+  await limit(env.READ_LIMIT);
+  const raw = (v) => new Response(v, { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+  if (path === 'GET /api/sets') return raw(await allSets(env));
+  const set = request.method === 'GET' && url.pathname.match(/^\/api\/set\/([A-Za-z0-9.-]{1,24})(?:\/(\d{1,2}))?$/);
+  if (set) {
+    if (!Core.isReal(set[1]) || !JSON.parse(await allSets(env)).some((s) => s.id === set[1])) throw new Refused(404, 'no-set');
+    return raw(set[2] === undefined ? await setCards(env, set[1]) : await part(env, set[1], +set[2]));
+  }
+
+  const same = request.headers.get('origin') === url.origin;
+  const me = await session(request, env);
+  if (path === 'GET /api/me') return reply({ account: !!me, google: !!me && await hasGoogle(env, me.account), ready: await googleReady(env) });
+  if (path === 'GET /api/live') {
+    if (!same || request.headers.get('upgrade') !== 'websocket') throw new Refused(400, 'bad-request');
+    if (!me) throw new Refused(401, 'signed-out');
+    const to = new Request('https://binder/live', request); to.headers.set('x-tag', (await hash('tag:' + me.account)).slice(0, 12));
+    return box(env, me.account).fetch(to);
+  }
+  if (request.method !== 'POST' || !same) throw new Refused(404, 'not-found');
+  await limit(env.DOOR_LIMIT);
+  const body = await request.text().then((t) => (t.length > 2000 ? null : JSON.parse(t || '{}'))).catch(() => null);
+  if (!body || typeof body !== 'object') throw new Refused(400, 'bad-request');
+
+  if (path === 'POST /api/login/google') {
+    const r = await env.LOGIN.fetch('https://login/v1/login/google/who', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: body.ticket, verifier: body.verifier, app: 'binderful' }) });
+    const { subject } = r.ok ? await r.json() : {};
+    if (!/^[0-9a-f]{64}$/.test(subject || '')) throw new Refused(422, 'bad-ticket');
+    let account = (await env.DB.prepare('SELECT account FROM logins WHERE subject = ?').bind(subject).first())?.account;
+    if (account) await moveInto(env, me?.account, account);
+    else {
+      account = me && !(await hasGoogle(env, me.account)) ? me.account : await newAccount(env);
+      await env.DB.prepare('INSERT INTO logins (subject, account) VALUES (?, ?)').bind(subject, account).run();
+    }
+    if (me) await env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.hash).run();
+    return reply({ ok: true }, 200, await open(env, account));
+  }
+  if (path === 'POST /api/link') {
+    const account = me?.account || (await newAccount(env)), code = random(8), until = Date.now() + 6e5;
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM links WHERE until < ? OR account = ?').bind(Date.now(), account),
+      env.DB.prepare('INSERT INTO links (hash, account, until) VALUES (?, ?, ?)').bind(await hash('link:' + code), account, until),
+    ]);
+    return reply({ code, until }, 200, me ? {} : await open(env, account));
+  }
+  if (path === 'POST /api/join') {
+    const code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    // One use: taking the code and removing it is one step
+    const row = code.length === 8 && await env.DB.prepare('DELETE FROM links WHERE hash = ? AND until > ? RETURNING account').bind(await hash('link:' + code), Date.now()).first();
+    if (!row) throw new Refused(422, 'bad-code');
+    await moveInto(env, me?.account, row.account);
+    if (me) await env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.hash).run();
+    return reply({ ok: true }, 200, await open(env, row.account));
+  }
+  if (!me) throw new Refused(401, 'signed-out');
+  if (path === 'POST /api/logout') {
+    await env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.hash).run();
+    return reply({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
+  }
+  if (path === 'POST /api/delete') {
+    await env.DB.batch(['sessions', 'logins', 'links'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account = ?`).bind(me.account)).concat(env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(me.account)));
+    await box(env, me.account).close(true);
+    return reply({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
+  }
+  throw new Refused(404, 'not-found');
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    try { return await api(request, env, url); }
+    catch (e) {
+      if (e instanceof Refused) return reply({ error: e.message }, e.status);
+      console.error(e); return reply({ error: 'oops' }, 500);
+    }
+  },
+};
+
+// One per account: holds the collection and tells every open device about a change at once
+export class Binder extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS kv_n ON kv (n);');
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+  last() { return this.sql.exec('SELECT COALESCE(MAX(n), 0) AS n FROM kv').one().n; }
+  everything() { return this.sql.exec('SELECT k, v, t FROM kv').toArray().map((r) => [r.k, JSON.parse(r.v), r.t]); }
+  // Returns what won, and what the sender has to take over because this side was newer
+  put(items, from) {
+    const now = Date.now(), won = [], fix = [];
+    let n = this.last(), size = this.sql.exec('SELECT COUNT(*) AS c FROM kv').one().c;
+    this.ctx.storage.transactionSync(() => {
+      for (const e of items) {
+        if (!Core.goodEntry(e)) continue;
+        const [k, v] = e, t = Math.min(e[2], now + 60000); // a clock that runs ahead must not win forever
+        const old = this.sql.exec('SELECT v, t FROM kv WHERE k = ?', k).toArray()[0];
+        if (old && !Core.newer(v, t, [JSON.parse(old.v), old.t])) { if (old.t !== t || old.v !== JSON.stringify(v)) fix.push([k, JSON.parse(old.v), old.t]); continue; }
+        if (!old && ++size > MAX_ENTRIES) break;
+        this.sql.exec('INSERT INTO kv (k, v, t, n) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET v = ?2, t = ?3, n = ?4', k, JSON.stringify(v), t, ++n);
+        won.push([k, v, t]);
+      }
+    });
+    if (won.length) this.tell({ items: won, n }, from);
+    return { fix, n };
+  }
+  tell(message, except) { const m = JSON.stringify(message); for (const ws of this.ctx.getWebSockets()) if (ws !== except) try { ws.send(m); } catch { /* just left */ } }
+  devices(gone) { return this.ctx.getWebSockets().filter((w) => w !== gone && w.readyState === 1).length; }
+  async close(wipe) {
+    for (const ws of this.ctx.getWebSockets()) try { ws.close(4001, 'moved'); } catch { /* gone */ }
+    if (wipe) this.sql.exec('DELETE FROM kv');
+  }
+  async fetch(request) {
+    const [client, server] = Object.values(new WebSocketPair());
+    if (this.ctx.getWebSockets().length >= 20) return new Response('Too many devices', { status: 429 });
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(request.headers.get('x-tag'));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  webSocketMessage(ws, data) {
+    let m; try { m = JSON.parse(data); } catch { return; }
+    if (m?.hello) {
+      const tag = ws.deserializeAttachment(), since = m.tag === tag && Number.isSafeInteger(m.since) ? m.since : 0;
+      const rows = this.sql.exec('SELECT k, v, t, n FROM kv WHERE n > ? ORDER BY n', since).toArray();
+      // "fresh" tells a device that comes from somewhere else to send everything it has
+      ws.send(JSON.stringify({ welcome: true, tag, fresh: m.tag !== tag, n: since }));
+      for (let i = 0; i < rows.length; i += 2000) { const some = rows.slice(i, i + 2000); ws.send(JSON.stringify({ items: some.map((r) => [r.k, JSON.parse(r.v), r.t]), n: some[some.length - 1].n, old: true })); }
+      ws.send(JSON.stringify({ ready: true })); this.tell({ devices: this.devices() });
+    } else if (Array.isArray(m?.put) && m.put.length <= 2000) {
+      const { fix, n } = this.put(m.put, ws);
+      ws.send(JSON.stringify({ ack: m.id, fix, n }));
+    }
+  }
+  webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch { /* closed */ } this.tell({ devices: this.devices(ws) }, ws); }
+}

@@ -1,0 +1,372 @@
+(() => {
+  'use strict';
+  const { ls } = Store, $app = document.getElementById('app'), CHASE = 'https://chaselist.misterpicklestudios.workers.dev/', LEVELS = ['set', 'master', 'grand'];
+  let lang = ls.get('lang', (navigator.language || '').startsWith('nl') ? 'nl' : 'en'); if (!TEXT[lang]) lang = 'en';
+  let T = TEXT[lang], sets = [], byId = new Map(), rate = null, screen = null;
+  document.documentElement.lang = lang;
+
+  // ---- small helpers ----
+  function h(tag, props, ...kids) {
+    const e = tag === 'svg' || tag === 'path' || tag === 'circle' ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) { if (v === undefined || v === null || (v === false && !k.startsWith('aria-'))) continue; if (k.startsWith('aria-')) e.setAttribute(k, String(v)); else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'style') e.style.cssText = v; else if (['value', 'checked', 'textContent', 'srcObject', 'playsInline', 'muted'].includes(k)) e[k] = v; else e.setAttribute(k, v === true ? '' : v); }
+    e.append(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== false)); return e;
+  }
+  // Like replaceChildren, but with the same freedom as h(): lists and nothings are fine
+  const put = (e, ...kids) => { e.replaceChildren(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== false)); };
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches, wide = () => innerWidth >= 860;
+  const cur = () => Store.get('s:cur') || 'EUR', perPage = () => +Store.get('s:pockets') || 9;
+  const money = (n, whole) => new Intl.NumberFormat(lang === 'nl' ? 'nl-BE' : 'en-IE', { style: 'currency', currency: cur(), maximumFractionDigits: whole || n >= 1000 ? 0 : 2, minimumFractionDigits: whole || n >= 1000 ? 0 : 2 }).format(n);
+  const have = (k) => Store.get('c:' + k) || 0, priceOf = (v) => Core.price(v, cur(), rate);
+  const showPrice = (v) => { const p = priceOf(v); return p ? (p.about ? '± ' : '') + money(p.amount) : T.noPrice; };
+  const nice = (s) => s.split(/[-_ ]/).map((w) => w && w[0].toUpperCase() + w.slice(1)).join(' ');
+  const verName = (v) => [T[v.type] || nice(v.type), v.foil && (T.foils[v.foil] || nice(v.foil)), v.subtype && (T.subs[v.subtype] || nice(v.subtype)), ...v.stamp.map((s) => T.subs[s] || `${nice(s)}`)].filter(Boolean).join(' · ');
+  const verShort = (v) => v.stamp.length ? '★' : v.foil ? nice(v.foil).split(' ').map((w) => w[0]).join('') + (v.foil.endsWith('ball') ? 'B' : '') : v.subtype ? (v.subtype === 'shadowless' ? 'SL' : '1') : v.type === 'reverse' ? 'R' : v.type === 'holo' ? 'H' : '';
+  const photo = (card, big) => (card.img ? `${card.img}/${big ? 'high' : 'low'}.webp` : '');
+  const art = (url) => (url ? url + '.webp' : '');
+  let toastTimer; const $toast = document.getElementById('toast');
+  function toast(text, act, label) { clearTimeout(toastTimer); $toast.replaceChildren(h('span', {}, text), act ? h('button', { type: 'button', onclick: () => { $toast.className = ''; act(); } }, label || T.undo) : ''); $toast.className = 'on'; toastTimer = setTimeout(() => { $toast.className = ''; }, act ? 6000 : 3200); }
+  function modal(cls, ...kids) {
+    const d = h('dialog', { class: cls, onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); } }, h('button', { type: 'button', class: 'x', 'aria-label': T.close, onclick: () => d.close() }, '×'), kids);
+    document.body.append(d); d.showModal(); return d;
+  }
+  function confirm(text, yes, danger) { return new Promise((ok) => { let r = false; const d = modal('ask', h('p', {}, text), h('div', { class: 'row' }, h('button', { type: 'button', class: danger ? 'danger' : 'main', onclick: () => { r = true; d.close(); } }, yes), h('button', { type: 'button', onclick: () => d.close() }, T.cancel))); d.addEventListener('close', () => ok(r)); }); }
+  const icon = (d) => { const s = h('svg', { viewBox: '0 0 24 24', class: 'ico', 'aria-hidden': 'true' }); s.append(h('path', { d })); return s; };
+  const I = { shelf: 'M4 4h4v16H4zM10 4h4v16h-4zM16.2 4.8l3.8-1 3.2 15.4-3.8 1z', scan: 'M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 7h8v10H8z', find: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 21 21', you: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6.5 8-6.5s8 2.500 8 6.500' };
+  const go = (hash) => { location.hash = hash; };
+  const count = (e, n) => { // the number runs up to its new value
+    const from = e._n ?? n, t0 = performance.now(); e._n = n; if (calm() || from === n) { e.textContent = money(n); return; }
+    const f = (t) => { if (e._n !== n) return; const k = Math.min(1, (t - t0) / 600); e.textContent = money(from + (n - from) * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
+  };
+
+  // ---- frame around every screen ----
+  const live = h('a', { class: 'live', href: '#/you' });
+  function drawLive() { const s = Store.state; live.dataset.s = s; live.title = live.ariaLabel = { live: T.syncOn(Store.devices), busy: T.syncBusy, off: T.syncOff, none: T.syncNone }[s]; live.replaceChildren(h('i'), s === 'live' && Store.devices > 1 ? h('b', {}, Store.devices) : ''); screen?.status?.(); }
+  Store.onStatus(drawLive);
+  function frame(at, cls, ...kids) {
+    const tab = (id, hash) => h('a', { href: hash, class: at === id ? 'here' : '', 'aria-current': at === id ? 'page' : null }, icon(I[id]), h('span', {}, T[id]));
+    $app.replaceChildren(h('header', {}, h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', width: 38, height: 38, alt: '' }), 'Binderful'), live), h('nav', {}, tab('shelf', '#/'), tab('scan', cls === 'inset' ? '#/scan/' + ls.get('last', '') : '#/scan'), tab('find', '#/find'), tab('you', '#/you')), h('main', { class: cls }, kids)); drawLive();
+  }
+
+  // ---- numbers ----
+  const ownSets = () => [...new Set(Store.all('c:').map(([k]) => Core.setIdOf(k.split('|')[0])))];
+  const shelf = () => [...new Set([...Store.all('b:').map(([k]) => k), ...ownSets()])].filter((id) => byId.has(id)).sort((a, b) => byId.get(b).date.localeCompare(byId.get(a).date));
+  const setCards = async (id, step, renew) => { const s = await Store.setOf(id, step, renew), extra = await Promise.all(Store.all(`x:${id}|`).map(([cid]) => oneCard(cid).catch(() => null))); return { ...s, cards: s.cards.concat(extra.filter(Boolean)) }; };
+  async function oneCard(id) {
+    const s = await Store.kept('set:' + Core.setIdOf(id)), hit = s?.v.cards.find((c) => c.id === id); if (hit) return hit;
+    const k = await Store.kept('card:' + id); if (k && Date.now() - k.t < 864e5) return k.v;
+    const c = Core.trim(await Store.json('https://api.tcgdex.net/v2/en/cards/' + encodeURIComponent(id))); Store.keep('card:' + id, c); return c;
+  }
+
+  // ---- shelf ----
+  const LOGO = (s) => { const e = h('span', { class: 'logo' }, s.logo ? h('img', { src: art(s.logo), alt: s.name, loading: 'lazy', onerror: () => e.replaceChildren(s.name) }) : s.name); return e; };
+  const hue = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+  const bars = () => LEVELS.map((l) => h('span', { class: 'bar ' + l }, h('em', {}, T[l + 'S']), h('i', {}, h('u')), h('b', {}, '')));
+  function setBars(box, cards) { LEVELS.forEach((l, i) => { const p = Core.percent(Core.progress(cards, l, have, cur(), rate)), b = box[i]; b.querySelector('u').style.width = p + '%'; b.querySelector('b').textContent = p + '%'; b.classList.toggle('full', p === 100); }); }
+  function shelfScreen() {
+    const ids = shelf();
+    if (!ids.length) {
+      const demo = ['#ff7d5c', '#7fd8c3', '', '#ffd96a', '', '#f3faf6', '', '#b9a6ff', '#d6f24b'];
+      return frame('shelf', 'empty', h('div', { class: 'say' }, h('h1', {}, T.emptyT), h('p', {}, T.emptyP), h('div', { class: 'row' }, h('a', { class: 'btn main', href: '#/sets' }, T.startSet), h('a', { class: 'btn', href: '#/scan' }, T.startScan))),
+        h('div', { class: 'demo', 'aria-hidden': 'true' }, h('div', { class: 'rings' }, h('i'), h('i'), h('i')), h('div', { class: 'page' }, demo.map((c, i) => h('span', { class: 'pocket' + (c ? ' in' : ''), style: `--d:${i * 0.12 + 0.3}s` }, c && h('i', { style: `background:${c}` }), h('small', {}, String(i + 1).padStart(3, '0')))))), foot());
+    }
+    const sum = h('strong', { class: 'sum' }, '…'), meta = h('p', {}, ''), graph = h('div', { class: 'graph' }), top = h('section', { class: 'top', hidden: true }), grid = h('div', { class: 'shelf' });
+    const tiles = new Map(ids.map((id) => { const s = byId.get(id), b = bars(), v = h('span', { class: 'val' }, ''); return [id, { b, v, el: h('a', { class: 'binder', href: '#/set/' + id, style: `--h:${hue(id)}` }, h('span', { class: 'cover' }, h('span', { class: 'spine' }), LOGO(s)), h('span', { class: 'under' }, h('b', { class: 'name' }, s.name), v, b)) }]; }));
+    grid.append(...[...tiles.values()].map((t) => t.el), h('a', { class: 'binder new', href: '#/sets' }, h('span', { class: 'cover' }, h('span', { class: 'plus' }, '+')), h('span', { class: 'under' }, h('b', { class: 'name' }, T.newBinder))));
+    frame('shelf', 'home', h('section', { class: 'worth' }, h('div', {}, h('h1', {}, T.total), sum, meta), graph), grid, top, foot());
+    let run = 0;
+    const fill = async () => {
+      const my = ++run, best = []; let value = 0, n = 0, diff = 0, all = true;
+      for (const [k, v] of Store.all('c:')) { n += v; diff++; void k; }
+      meta.textContent = `${T.cardsN(n)} · ${T.diffN(diff)}`;
+      await Promise.all([...tiles].map(async ([id, t]) => {
+        try {
+          const { cards } = await setCards(id); if (my !== run) return; let mine = 0;
+          for (const c of cards) if (Core.setIdOf(c.id) === id) for (const v of Core.versions(c)) { const q = Core.count(have, c, v), p = q && priceOf(v); if (q) { mine += (p?.amount || 0) * q; if (p) best.push({ c, v, p: p.amount }); } }
+          value += mine; setBars(t.b, cards); t.v.textContent = money(mine);
+        } catch { all = false; }
+      }));
+      if (my !== run) return; count(sum, value); best.sort((a, b) => b.p - a.p);
+      top.hidden = best.length < 3; top.replaceChildren(h('h2', {}, T.top), h('div', { class: 'strip' }, best.slice(0, 12).map(({ c, v }) => h('button', { type: 'button', class: 'mini', onclick: () => sheet(c) }, face(c, v), h('b', {}, showPrice(v)), h('small', {}, c.n)))));
+      if (all) { const day = new Date().toISOString().slice(0, 10), eur = Math.round((cur() === 'USD' ? value / (rate || 1.1) : value) * 100) / 100; if (Math.abs((Store.get('w:' + day) ?? -1) - eur) > 0.5) Store.set({ ['w:' + day]: eur }); }
+      drawGraph(graph);
+    };
+    screen = { change: (keys) => { if (keys.some((k) => k.startsWith('c:') || k.startsWith('b:'))) shelf().join() === ids.join() ? fill() : route(); } }; fill();
+  }
+  function drawGraph(box) {
+    const f = cur() === 'USD' ? rate || 1.1 : 1, pts = Store.all('w:').sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-90).map(([d, v]) => [Date.parse(d), v * f]); if (pts.length < 2) return box.replaceChildren();
+    const [x0, x1] = [pts[0][0], pts[pts.length - 1][0]], ys = pts.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.15 || 1, X = (x) => ((x - x0) / (x1 - x0)) * 300, Y = (y) => 76 - ((y - lo + pad) / (hi - lo + 2 * pad)) * 72;
+    const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join(''), d = pts[pts.length - 1][1] - pts[0][1], s = h('svg', { viewBox: '0 0 300 80', preserveAspectRatio: 'none', role: 'img', 'aria-label': `${money(pts[0][1])} → ${money(pts[pts.length - 1][1])}` });
+    s.append(h('path', { d: line + 'L300 80L0 80Z', class: 'area' }), h('path', { d: line, class: 'line' }));
+    box.replaceChildren(s, h('small', { class: d >= 0 ? 'up' : 'down' }, `${d >= 0 ? '+' : '−'}${money(Math.abs(d))} ${T.sinceD(new Date(x0).toLocaleDateString(lang, { day: 'numeric', month: 'short' }))}`));
+  }
+
+  // ---- choosing a set ----
+  function setsScreen() {
+    const list = h('div', { class: 'series' }), q = h('input', { type: 'search', placeholder: T.findSet, 'aria-label': T.findSet, oninput: () => draw() }), mine = new Set(shelf());
+    const draw = () => {
+      const w = q.value.trim().toLowerCase(), hit = sets.filter((s) => !w || (s.name + ' ' + s.id + ' ' + s.serie).toLowerCase().includes(w)), groups = new Map(); [...hit].sort((a, b) => b.date.localeCompare(a.date)).forEach((s) => groups.set(s.serie, [...(groups.get(s.serie) || []), s]));
+      list.replaceChildren(...[...groups].map(([name, some]) => h('section', {}, h('h2', {}, name), h('div', { class: 'setgrid' }, some.map((s) => h('button', { type: 'button', class: 'settile', style: `--h:${hue(s.id)}`, onclick: () => { Store.set({ ['b:' + s.id]: Store.get('b:' + s.id) || 'set' }); go('#/set/' + s.id); } }, LOGO(s), h('b', {}, s.name), h('small', {}, mine.has(s.id) ? T.onShelf : `${T.cardsN(s.total)} · ${s.date.slice(0, 4)}`)))))), hit.length ? '' : h('p', { class: 'nothing' }, T.noSets));
+    };
+    frame('shelf', 'sets', h('div', { class: 'head' }, h('h1', {}, T.pickSet), q), list); draw(); screen = {};
+  }
+
+  // ---- a card in a sleeve ----
+  const face = (c, v, big) => { const url = photo(c, big), e = h('span', { class: `face ${v ? v.type : ''} ${v?.foil ? 'foil' : ''}` }, url ? h('img', { src: url, alt: '', loading: 'lazy', draggable: 'false', onerror: (x) => x.target.replaceWith(blank(c)) }) : blank(c)); return e; };
+  const blank = (c) => h('span', { class: 'blank' }, h('b', {}, c.n), h('small', {}, c.l));
+  function pocketEl(p, act) {
+    const n = Core.inPocket(have, p), v = Core.shown(have, p, cur(), rate), short = p.ver || n ? verShort(v) : '', label = `${p.card.l} ${p.card.n}, ${verName(v)}, ${n ? T.haveAlready(n) : T.missing}`;
+    const e = h('button', { type: 'button', class: `pocket ${n ? 'in' : 'out'}`, 'data-id': p.id, 'aria-label': label, title: `${p.card.n} · ${verName(v)} · ${showPrice(v)}` }, face(p.card, v), n ? null : h('span', { class: 'gap' }, h('b', {}, p.card.l), h('small', {}, showPrice(v))), short && h('i', { class: 'tag ' + (v.foil || v.type), title: verName(v) }, short), n > 1 && h('i', { class: 'times' }, '×' + n), h('span', { class: 'gloss' }));
+    let hold = 0, held = false;
+    e.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; navigator.vibrate?.(15); sheet(p.card, act.set); }, 480); });
+    for (const t of ['pointerup', 'pointerleave', 'pointercancel']) e.addEventListener(t, () => clearTimeout(hold));
+    e.addEventListener('contextmenu', (x) => { x.preventDefault(); if (!held) sheet(p.card, act.set); }); e.addEventListener('click', () => { if (held) return; n ? sheet(p.card, act.set) : putIn(p.card, p.ver || p.all[0]); });
+    return e;
+  }
+  function putIn(c, v, n = 1) { const k = `c:${c.id}|${v.key}`, old = Store.get(k); Store.set({ [k]: (old || 0) + n }); navigator.vibrate?.(12); toast(T.putIn(c.n + (v.type === 'normal' && !v.foil ? '' : ` (${verName(v)})`)), () => Store.set({ [k]: old ?? null })); }
+
+  // ---- one card with all its versions ----
+  function sheet(c, inSet) {
+    const all = Core.versions(c), s = byId.get(Core.setIdOf(c.id)), rows = h('div', { class: 'vers' }), pic = h('div', { class: 'pic tilt' }); let seen = all.find((v) => Core.count(have, c, v)) || all[0];
+    const draw = () => {
+      pic.replaceChildren(face(c, seen, true));
+      rows.replaceChildren(...all.map((v) => {
+        const k = `c:${c.id}|${v.key}`, n = Store.get(k) || 0, set = (x) => { seen = v; Store.set({ [k]: x > 0 ? Math.min(999, x) : null }); };
+        return h('div', { class: `ver ${n ? 'got' : ''}`, onpointerenter: () => { if (seen !== v) { seen = v; pic.replaceChildren(face(c, seen, true)); } } }, h('span', { class: 'vn' }, h('b', {}, verName(v)), h('small', {}, showPrice(v), h('em', { class: v.grand ? 'grand' : 'master' }, v.grand ? T.grandS : T.masterS))), h('span', { class: 'qty' }, h('button', { type: 'button', 'aria-label': `${T.less}: ${verName(v)}`, disabled: !n, onclick: () => set(n - 1) }, '−'), h('output', {}, n), h('button', { type: 'button', class: 'main', 'aria-label': `${T.add}: ${verName(v)}`, onclick: () => set(n + 1) }, '+')));
+      }));
+    };
+    const cm = (c.v.find((x) => x.cm) || {}).cm, d = modal('card', pic, h('div', { class: 'info' }, h('h2', {}, c.n), h('p', { class: 'where' }, `${s?.name || ''} · ${c.l}${s?.official ? '/' + s.official : ''}${c.r && c.r !== 'None' ? ' · ' + c.r : ''}`), h('h3', {}, T.versions), rows,
+      h('div', { class: 'row small' }, inSet !== Core.setIdOf(c.id) && s ? h('button', { type: 'button', onclick: () => { d.close(); go('#/set/' + s.id); } }, T.openBinder) : null, cm ? h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${cm}` }, T.openCm) : null)));
+    const off = Store.on((keys) => { if (keys.some((k) => k.startsWith(`c:${c.id}|`))) draw(); }); d.addEventListener('close', off);
+    pic.addEventListener('pointermove', (e) => { const r = pic.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; pic.style.cssText = `--rx:${(0.5 - y) * 16}deg;--ry:${(x - 0.5) * 20}deg;--mx:${x * 100}%;--my:${y * 100}%`; }); pic.addEventListener('pointerleave', () => { pic.style.cssText = ''; });
+    draw();
+  }
+
+  // ---- the binder ----
+  async function binderScreen(id) {
+    const s = byId.get(id); if (!s) return go('#/');
+    ls.set('last', id); let level = Store.get('b:' + id) || 'set', view = ls.get('view', 'book'), order = ls.get('order', 'side'), only = 'all', page = ls.get('page:' + id, 0), cards = null, pk = [], done = {};
+    if (!LEVELS.includes(level)) level = 'set';
+    const box = h('div', { class: 'stage' }, h('div', { class: 'wait' }, h('span', { class: 'shuffle' }, h('i'), h('i'), h('i')), h('p', {}, T.loading))), stat = h('div', { class: 'stats' }), tabs = h('div', { class: 'levels', role: 'tablist' }), hint = h('p', { class: 'hint' }), tools = h('div', { class: 'tools' });
+    frame('shelf', 'inset', h('div', { class: 'sethead', style: `--h:${hue(id)}` }, h('a', { class: 'btn round', href: '#/', 'aria-label': T.back }, '‹'), LOGO(s), h('h1', { class: s.logo ? 'hide' : '' }, s.name), stat), tabs, hint, tools, box);
+    const my = (screen = {});
+    try { const got = await setCards(id, (a, b) => { const p = box.querySelector('p'); if (p) p.textContent = T.gettingN(a, b); }, () => { if (screen === my) setCards(id).then((x) => { cards = x.cards; draw(); }); }); if (screen !== my) return; cards = got.cards; }
+    catch { if (screen === my) box.replaceChildren(h('div', { class: 'wait' }, h('p', {}, navigator.onLine ? T.failed : T.offline), h('button', { type: 'button', class: 'main', onclick: route }, T.again))); return; }
+
+    const pages = () => Math.ceil(pk.length / perPage());
+    const numbers = (celebrate) => {
+      const all = Object.fromEntries(LEVELS.map((l) => [l, Core.progress(cards, l, have, cur(), rate)])), r = all[level];
+      tabs.replaceChildren(...LEVELS.map((l) => h('button', { type: 'button', role: 'tab', 'aria-selected': l === level, class: `${l} ${Core.percent(all[l]) === 100 ? 'full' : ''}`, onclick: () => { level = l; page = 0; Store.set({ ['b:' + id]: l }); draw(); } }, h('span', {}, wide() ? T[l] : T[l + 'S']), h('b', {}, `${all[l].got}/${all[l].total}`), h('i', {}, h('u', { style: `width:${Core.percent(all[l])}%` })))));
+      hint.textContent = T[level + 'I'];
+      stat.replaceChildren(h('span', {}, h('small', {}, T.have), h('b', {}, Core.percent(r) + '%')), h('span', {}, h('small', {}, T.worth), h('b', {}, money(r.value))), r.got === r.total ? h('span', { class: 'won' }, h('small', {}, T[level]), h('b', {}, T.complete)) : h('span', {}, h('small', {}, `${T.need} · ${T.needN(r.total - r.got)}`), h('b', { title: r.unknown ? T.unknownN(r.unknown) : null }, money(r.need) + (r.unknown ? ' +' : ''))));
+      for (const l of LEVELS) { const full = Core.percent(all[l]) === 100; if (celebrate && full && done[l] === false) party(T.completeL(T[l])); done[l] = full; }
+    };
+    const act = { set: id };
+    function drawTools() {
+      const seg = (cls, options, value, on) => h('div', { class: 'seg ' + cls }, options.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': v === value, onclick: () => on(v) }, l)));
+      put(tools, seg('', [['book', T.book], ['list', T.list]], view, (v) => { view = v; ls.set('view', v); draw(); }), view === 'list' ? seg('', [['all', T.all], ['missing', T.missing], ['owned', T.owned], ['double', T.double]], only, (v) => { only = v; draw(); }) : null,
+        h('span', { class: 'gapfill' }), h('button', { type: 'button', onclick: quick }, T.fill), h('a', { class: 'btn scanlink', href: '#/scan/' + id }, T.scan), more());
+    }
+    function more() {
+      const m = h('details', { class: 'more' }, h('summary', { 'aria-label': '…' }, '⋯'), h('div', {}, [level !== 'set' && [order === 'apart' ? T.side : T.apart, () => { order = order === 'apart' ? 'side' : 'apart'; ls.set('order', order); page = 0; draw(); }], [T.copyMiss, copyMissing], [T.toChase, chase], [T.removeB, async () => { if (ownSets().includes(id)) return toast(T.keepCards); if (await confirm(T.removeQ, T.removeB)) { Store.set({ ['b:' + id]: null }); go('#/'); } }]].filter(Boolean).map(([l, f]) => h('button', { type: 'button', onclick: () => { m.open = false; f(); } }, l)))); return m;
+    }
+    const missing = () => pk.filter((p) => !Core.inPocket(have, p)).map((p) => ({ c: p.card, v: p.ver || p.all[0], any: !p.ver }));
+    async function copyMissing() { const m = missing(); if (!m.length) return toast(T.nothingMiss); await copy(`${s.name} · ${T[level]} · ${T.needN(m.length)}\n` + m.map(({ c, v, any }) => `${c.l} ${c.n}${any ? '' : ` (${verName(v)})`}`).join('\n')); }
+    async function chase() {
+      const m = missing(); if (!m.length) return toast(T.nothingMiss); if (m.length > 200) toast(T.chaseMany);
+      const w = open('', '_blank'), rows = m.slice(0, 200).map(({ c, v }) => [c.id, [v.type, v.subtype, ...v.stamp].filter(Boolean).map((x) => x.toLowerCase().replace(/[^a-z0-9-]+/g, '-')).join('.')]);
+      const z = new Uint8Array(await new Response(new Blob([JSON.stringify([1, '', rows])]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); let b = ''; z.forEach((x) => { b += String.fromCharCode(x); });
+      const url = `${CHASE}#m=${btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`; if (w) { w.opener = null; w.location = url; } else location.href = url;
+    }
+    function quick() {
+      const inp = h('input', { type: 'text', placeholder: T.fillEx, 'aria-label': T.fill, autocapitalize: 'off', autocomplete: 'off' }), d = modal('ask', h('h2', {}, T.fill), h('p', {}, T.fillP), h('form', { onsubmit: (e) => { e.preventDefault(); const r = fromNumbers(inp.value, cards); if (Object.keys(r.put).length) Store.set(r.put); d.close(); toast([T.filled(r.n), r.bad.length && T.notFound(r.bad.slice(0, 6).join(', '))].filter(Boolean).join('. '), Object.keys(r.put).length ? () => Store.set(r.back) : null); } }, inp, h('button', { class: 'main' }, T.put))); inp.focus();
+    }
+
+    // The book: an open binder with two pages on a wide screen, one page on a phone
+    const pageEl = (n) => { const e = h('div', { class: 'page', 'data-n': n }); if (n < 0) { e.classList.add('inside'); e.append(LOGO(s), h('p', {}, T[level]), h('small', {}, T.by)); } else if (n >= pages()) e.classList.add('inside', 'end'); else for (let i = n * perPage(); i < (n + 1) * perPage(); i++) e.append(pk[i] ? pocketEl(pk[i], act) : h('span', { class: 'pocket none' })); return e; };
+    let book = null, turning = false;
+    const spread = () => (wide() ? [2 * Math.ceil(page / 2) - 1, 2 * Math.ceil(page / 2)] : [page]);
+    function turn(to) {
+      const last = pages() - 1; to = Math.max(0, Math.min(last, to)); if (turning) return; const before = spread(), old = page; page = to; const after = spread(); ls.set('page:' + id, page); if (before.join() === after.join()) { page = to; return pager(); }
+      const dir = to > old ? 1 : -1; if (calm() || !book) return drawBook();
+      turning = true; const flat = book.querySelector('.open'), oldP = [...flat.children].filter((x) => x.classList.contains('page')), newP = after.map(pageEl);
+      const leaf = h('div', { class: `leaf ${dir > 0 ? 'fwd' : 'back'} ${newP.length > 1 ? 'two' : 'one'}` });
+      if (newP.length > 1) {
+        const [front, back] = dir > 0 ? [oldP[1], newP[0]] : [oldP[0], newP[1]], stay = dir > 0 ? [oldP[0], newP[1]] : [newP[0], oldP[1]];
+        flat.replaceChildren(stay[0], rings(), stay[1]); leaf.append(h('div', { class: 'side' }, front), h('div', { class: 'side other' }, back)); flat.append(leaf);
+      } else { flat.replaceChildren(dir > 0 ? newP[0] : oldP[0]); leaf.append(dir > 0 ? oldP[0] : newP[0]); flat.append(leaf); }
+      leaf.addEventListener('animationend', () => { turning = false; if (screen === my && view === 'book') drawBook(); }, { once: true }); pager();
+    }
+    const rings = () => h('div', { class: 'rings' }, h('i'), h('i'), h('i'));
+    const bar = h('div', { class: 'pager' });
+    function pager() {
+      const n = pages(), slide = h('input', { type: 'range', min: 0, max: Math.max(0, n - 1), value: page, 'aria-label': T.page(page + 1, n), oninput: (e) => { lab.textContent = T.page(+e.target.value + 1, n); }, onchange: (e) => turn(+e.target.value) }), lab = h('span', {}, T.page(page + 1, n)), step = wide() ? 2 : 1;
+      const map = h('div', { class: 'map', 'aria-hidden': 'true' }, Array.from({ length: n }, (_, i) => { const some = pk.slice(i * perPage(), (i + 1) * perPage()), g = some.filter((p) => Core.inPocket(have, p)).length; return h('i', { style: `--f:${g / some.length}`, class: spread().includes(i) ? 'here' : '' }); }));
+      bar.replaceChildren(h('button', { type: 'button', class: 'round', 'aria-label': T.prev, disabled: spread()[0] <= 0, onclick: () => turn(page - step) }, '‹'), h('div', { class: 'where' }, lab, map, slide), h('button', { type: 'button', class: 'round', 'aria-label': T.next, disabled: spread()[spread().length - 1] >= n - 1, onclick: () => turn(page + step) }, '›'));
+    }
+    function drawBook() {
+      page = Math.max(0, Math.min(pages() - 1, page)); const sp = spread(), two = sp.length > 1;
+      book = h('div', { class: `book p${perPage()} ${two ? 'two' : 'one'}`, style: `--h:${hue(id)}` }, h('div', { class: 'open' }, two ? [pageEl(sp[0]), rings(), pageEl(sp[1])] : pageEl(sp[0])));
+      let x0 = null, y0 = 0; book.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; }); book.addEventListener('pointerup', (e) => { if (x0 === null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(e.clientY - y0)) turn(page + (dx < 0 ? 1 : -1) * (two ? 2 : 1)); x0 = null; }); book.addEventListener('pointercancel', () => { x0 = null; });
+      box.replaceChildren(book, bar); pager(); size();
+    }
+    function size() { if (!book?.isConnected) return; const sp = wide() ? 2 : 1, cols = perPage() === 4 ? 2 : perPage() === 9 ? 3 : 4, rows = perPage() === 4 ? 2 : perPage() === 16 ? 4 : 3, top = box.getBoundingClientRect().top + scrollY, room = Math.max(340, innerHeight - (sp > 1 ? Math.min(top, 330) + 92 : 250)), ratio = (cols * 245) / (rows * 337); let w = Math.min((box.clientWidth - (sp > 1 ? 80 : 28)) / sp, sp > 1 ? 720 : 560); if (sp > 1) w = Math.min(w, Math.max(300, room * ratio)); else w = Math.min(w, Math.max(250, room * ratio)); book.style.setProperty('--pw', Math.floor(w) + 'px'); }
+    function drawList() {
+      const some = pk.filter((p) => { const n = Core.inPocket(have, p); return only === 'all' || (only === 'missing' ? !n : only === 'owned' ? n : p.ver ? n > 1 : Core.countAny(have, p.card, p.all) > 1); });
+      box.replaceChildren(some.length ? h('div', { class: 'flat' }, some.map((p) => h('div', { class: 'cell' }, pocketEl(p, act), h('b', {}, `${p.card.l} ${p.card.n}`), h('small', {}, [p.ver && p.all.length > 1 ? verName(p.ver) + ' · ' : '', showPrice(Core.shown(have, p, cur(), rate))])))) : h('p', { class: 'nothing' }, only === 'missing' ? T.nothingMiss : T.nothing));
+    }
+    function draw() { pk = Core.pockets(cards, level, order); drawTools(); numbers(false); view === 'book' ? drawBook() : drawList(); }
+    draw(); if (!ls.get('tip', false)) { ls.set('tip', true); toast(T.tip); }
+    if (my.flyTo) my.flyTo();
+    my.change = async (keys, remote) => {
+      const ids = new Set(keys.filter((k) => k.startsWith('c:')).map((k) => k.slice(2))); if (keys.some((k) => k === 's:cur' || k === 's:pockets' || k.startsWith('x:'))) { cards = (await setCards(id)).cards; return draw(); }
+      const hit = pk.filter((p) => (p.ver ? ids.has(p.id) : p.all.some((v) => ids.has(`${p.card.id}|${v.key}`)))); numbers(true); if (view === 'book') pager();
+      if (!hit.length) return;
+      // A card scanned on the phone: turn to its page, so you see it slide in on the PC
+      if (remote === true && view === 'book' && !turning && !document.querySelector('dialog[open]')) { const at = Math.floor(pk.indexOf(hit[hit.length - 1]) / perPage()); if (Core.inPocket(have, hit[hit.length - 1]) && !spread().includes(at)) { page = at; drawBook(); toast(T.newHere); } }
+      for (const p of hit) for (const old of box.querySelectorAll(`[data-id="${CSS.escape(p.id)}"]`)) { const was = old.classList.contains('in'), e = pocketEl(p, act), now = e.classList.contains('in'); if (view === 'list' && only !== 'all' && was !== now) { old.classList.add(now ? 'gone' : 'gone'); setTimeout(() => old.closest('.cell')?.remove(), 350); continue; } if (now && !was) e.classList.add('slide'); else if (was && !now) e.classList.add('leave'); const f = document.activeElement === old; old.replaceWith(e); if (f) e.focus(); }
+    };
+    my.key = (e) => { if (view !== 'book' || document.querySelector('dialog[open]') || /INPUT|SELECT/.test(document.activeElement?.tagName)) return; if (e.key === 'ArrowRight') turn(page + (wide() ? 2 : 1)); if (e.key === 'ArrowLeft') turn(page - (wide() ? 2 : 1)); };
+    let w = wide(); my.resize = () => { if (view !== 'book') return; if (wide() !== w) { w = wide(); drawBook(); } else size(); };
+  }
+  // "1-9, 12, 25r, 151h" -> what to put in
+  function fromNumbers(text, cards) {
+    const by = new Map(cards.map((c) => [Core.bare(c.l), c])), put = {}, back = {}, bad = []; let n = 0;
+    const one = (num, mark) => { const c = by.get(Core.bare(num)); if (!c) return false; const all = Core.versions(c), v = !mark ? all[0] : all.find((x) => (mark === 'r' ? x.type === 'reverse' && !x.foil : mark === 'h' ? x.type === 'holo' : mark === 'p' ? x.foil === 'pokeball' : x.foil === 'masterball') && !x.stamp.length); if (!v) return false; const k = `c:${c.id}|${v.key}`; if (!(k in back)) back[k] = Store.get(k) ?? null; if (!Store.get(k)) { put[k] = 1; n++; } return true; };
+    for (const part of text.split(/[\s,;]+/).filter(Boolean)) {
+      const range = part.match(/^([A-Za-z]*)(\d+)-\1?(\d+)([rhpm]?)$/i);
+      if (range && +range[3] - +range[2] < 500 && +range[3] >= +range[2]) { let any = false; for (let i = +range[2]; i <= +range[3]; i++) any = one(range[1] + i, range[4].toLowerCase()) || any; if (!any) bad.push(part); }
+      else if (!one(part, '')) { const m = part.match(/^(.+)([rhpm])$/i); if (!m || !one(m[1], m[2].toLowerCase())) bad.push(part); }
+    }
+    return { put, back, bad, n };
+  }
+  function party(text) {
+    toast('★ ' + text); if (calm()) return; const box = h('div', { class: 'party' }, Array.from({ length: 60 }, (_, i) => h('i', { style: `--x:${Math.random() * 100}vw;--r:${Math.random() * 720 - 360}deg;--t:${1.6 + Math.random() * 1.6}s;--w:${Math.random() * 0.5}s;background:${['#d6f24b', '#ff7d5c', '#7fd8c3', '#ffd96a', '#fff'][i % 5]}` }))); document.body.append(box); setTimeout(() => box.remove(), 4000);
+  }
+  async function copy(text) { try { await navigator.clipboard.writeText(text); toast(T.copied); } catch { const t = h('textarea', { readonly: true, rows: 8 }); t.value = text; modal('ask', t); t.select(); } }
+
+  // ---- search ----
+  function findScreen() {
+    const out = h('div', { class: 'flat found' }), q = h('input', { type: 'search', placeholder: T.searchP, 'aria-label': T.find, value: findScreen.q || '', autocomplete: 'off', oninput: () => { clearTimeout(q.t); q.t = setTimeout(run, 350); } }); let no = 0;
+    async function run() {
+      const w = (findScreen.q = q.value).trim(), my = ++no; if (w.length < 2) return out.replaceChildren(h('p', { class: 'nothing' }, T.searchHint));
+      const m = w.match(/^(.*?)\s*#?([A-Za-z]{0,4}\d+)(?:\/\d+)?$/), name = m ? m[1].trim() : w, num = m ? m[2] : '';
+      try {
+        let r = await Store.json(`https://api.tcgdex.net/v2/en/cards?${name ? 'name=' + encodeURIComponent(name) : ''}${num ? `${name ? '&' : ''}localId=${encodeURIComponent(num)}` : ''}`); if (my !== no) return;
+        r = r.filter((c) => byId.has(Core.setIdOf(c.id)) && (!num || Core.bare(c.localId) === Core.bare(num))); const date = (c) => byId.get(Core.setIdOf(c.id)).date; r.sort((a, b) => date(b).localeCompare(date(a)));
+        out.replaceChildren(...(r.length ? r.slice(0, 120).map((c) => { const s = byId.get(Core.setIdOf(c.id)), card = { id: c.id, n: c.name, l: c.localId, img: c.image || '', v: [] }, mine = Store.all(`c:${c.id}|`).reduce((n, x) => n + x[1], 0); return h('button', { type: 'button', class: 'cell' + (mine ? ' mine' : ''), onclick: async (e) => { const b = e.currentTarget; b.classList.add('busy'); try { sheet(await oneCard(c.id)); } catch { toast(T.failed); } b.classList.remove('busy'); } }, face(card), h('b', {}, c.name), h('small', {}, `${s.name} · ${c.localId}`), mine ? h('i', { class: 'times' }, '×' + mine) : null); }) : [h('p', { class: 'nothing' }, T.noCards)]));
+      } catch { if (my === no) out.replaceChildren(h('p', { class: 'nothing' }, navigator.onLine ? T.failed : T.offline)); }
+    }
+    frame('find', 'find', h('div', { class: 'head' }, h('h1', {}, T.find), q), out); run(); if (wide()) q.focus(); screen = { change: (k, remote) => { if (k.some((x) => x.startsWith('c:'))) run(); void remote; } };
+  }
+
+  // ---- scanner ----
+  function scanScreen(target) {
+    let set = byId.has(target) ? target : '', stream = null, stop = false, last = { id: '', n: 0, empty: 0 }, busyCard = '', auto = ls.get('auto', false), kind = 'normal';
+    const video = h('video', { playsInline: true, muted: true, autoplay: true, playsinline: true }), msg = h('p', { class: 'say', 'aria-live': 'polite' }, T.aim), hole = h('div', { class: 'hole' }), cam = h('div', { class: 'cam', hidden: true }, video, hole, msg), result = h('div', { class: 'result' }), done = h('div', { class: 'scanned' });
+    const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', 'aria-label': T.photo, onchange: async () => { if (!file.files[0]) return; result.replaceChildren(h('p', { class: 'nothing' }, T.looking)); try { await Scan.start(); const r = await Scan.photo(file.files[0], set); r?.list.length && r.d < Scan.limit * 1.6 ? show(r.list, r.d) : result.replaceChildren(h('p', { class: 'nothing' }, T.notSure)); } catch { result.replaceChildren(h('p', { class: 'nothing' }, T.scanMissing)); } file.value = ''; } });
+    const ask = h('div', { class: 'camask' }, h('div', { class: 'hole still' }, h('i')), h('h1', {}, T.camAsk), h('p', {}, T.camAskP), h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: () => on() }, T.camOn), h('button', { type: 'button', onclick: () => file.click() }, T.photo)));
+    const pick = h('select', { 'aria-label': T.pickSet, onchange: () => { set = pick.value; last = { id: '', n: 0, empty: 0 }; } }, h('option', { value: '' }, T.allSets), shelf().length ? h('optgroup', { label: T.onShelf }, shelf().map((id) => h('option', { value: id, selected: id === set }, byId.get(id).name))) : null, [...new Set(sets.map((s) => s.serie))].reverse().map((serie) => h('optgroup', { label: serie }, sets.filter((s) => s.serie === serie).map((s) => h('option', { value: s.id, selected: s.id === set && !shelf().includes(set) }, s.name)))));
+    const torch = h('button', { type: 'button', hidden: true, 'aria-pressed': false, onclick: () => { const v = torch.ariaPressed !== 'true'; torch.ariaPressed = v; stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: v }] }).catch(() => 0); } }, T.torch);
+    frame('scan', 'scan', h('div', { class: 'scanbar' }, h('label', {}, h('span', {}, T.set), pick), h('label', { class: 'check', title: T.autoP }, h('input', { type: 'checkbox', checked: auto, onchange: (e) => { auto = e.target.checked; ls.set('auto', auto); } }), T.autoAdd), torch, h('button', { type: 'button', onclick: () => file.click() }, T.photo), file), h('div', { class: 'scanwrap' }, h('div', {}, cam, ask, h('p', { class: 'hint' }, T.switchTo)), h('div', { class: 'gotten' }, result, done)));
+    const my = (screen = { leave: () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); } });
+    async function on() {
+      try {
+        ask.querySelector('button').disabled = true;
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); if (screen !== my) return stream.getTracks().forEach((t) => t.stop());
+        video.srcObject = stream; await video.play(); ask.hidden = true; cam.hidden = false; const track = stream.getVideoTracks()[0]; if (track.getCapabilities?.().torch) torch.hidden = false; track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => 0);
+      } catch (e) { ask.querySelector('button').disabled = false; ask.querySelector('p').textContent = e.name === 'NotAllowedError' ? T.camNo : T.camNone; return; }
+      msg.textContent = T.scanGet; try { await Scan.start(); } catch { msg.textContent = T.scanMissing; return; }
+      msg.textContent = T.aim; loop();
+    }
+    async function loop() {
+      while (!stop) {
+        if (document.hidden || !video.videoWidth || document.querySelector('dialog[open]')) { await new Promise((r) => setTimeout(r, 300)); continue; }
+        // Where the frame on the screen lies in the picture of the camera (the video is cropped to fill)
+        const a = cam.getBoundingClientRect(), b = hole.getBoundingClientRect(), k = Math.max(a.width / video.videoWidth, a.height / video.videoHeight), ox = (video.videoWidth * k - a.width) / 2, oy = (video.videoHeight * k - a.height) / 2;
+        const g = Scan.grab(video, { cx: (b.left - a.left + b.width / 2 + ox) / k, cy: (b.top - a.top + b.height / 2 + oy) / k, w: b.width / k }), t = performance.now(), r = await Scan.look(g.img, g.frame, set); if (stop) return;
+        const first = r.list[0], ok = first && r.d < Scan.limit; hole.classList.toggle('hit', !!ok);
+        if (ok) { last.empty = 0; if (first.id === last.id) last.n++; else last = { id: first.id, n: 1, empty: 0 }; if (last.n >= (r.d < Scan.limit * 0.6 ? 2 : 3) && busyCard !== first.id) { busyCard = first.id; navigator.vibrate?.(30); show(r.list, r.d, true); } }
+        else if (++last.empty > 2) { last.id = ''; last.n = 0; busyCard = ''; if (first && r.d < Scan.limit * 1.6) msg.textContent = T.notSure; else msg.textContent = T.aim; }
+        await new Promise((r2) => setTimeout(r2, Math.max(60, 220 - (performance.now() - t))));
+      }
+    }
+    // The best card, with the look-alikes under it
+    async function show(list, d, fromCam) {
+      const near = list.filter((x) => x.d < d * 1.6 + 0.4).slice(0, 5); let c; try { c = await oneCard(near[0].id); } catch { return result.replaceChildren(h('p', { class: 'nothing' }, T.failed)); } if (screen !== my) return; msg.textContent = c.n;
+      if (fromCam && auto && near.length === 1) { const v = pickVer(c); add(c, v); return; }
+      draw(c, near.slice(1));
+    }
+    const pickVer = (c) => { const all = Core.versions(c).filter((v) => !v.grand); return all.find((v) => v.type === kind && !v.foil) || all[0]; };
+    function draw(c, others) {
+      const all = Core.versions(c), s = byId.get(Core.setIdOf(c.id)); let v = pickVer(c); const pics = h('div', { class: 'pic' }), chips = h('div', { class: 'chips' }), again = () => { pics.replaceChildren(face(c, v)); chips.replaceChildren(...all.map((x) => { const n = Core.count(have, c, x); return h('button', { type: 'button', 'aria-pressed': x.key === v.key, onclick: () => { v = x; if (!x.foil && !x.grand) kind = x.type; again(); } }, verName(x), h('small', {}, showPrice(x) + (n ? ` · ${T.haveAlready(n)}` : ''))); })); };
+      again(); const alt = h('div', { class: 'alts' });
+      result.replaceChildren(h('div', { class: 'hitcard' }, h('button', { type: 'button', class: 'x', 'aria-label': T.close, onclick: () => result.replaceChildren() }, '×'), pics, h('div', {}, h('h2', {}, c.n), h('p', {}, `${s?.name || ''} · ${c.l}${s?.official ? '/' + s.official : ''}`), chips, h('button', { type: 'button', class: 'main big', onclick: () => { add(c, v); wide() ? again() : result.replaceChildren(); } }, T.addIt))), alt);
+      if (others.length) Promise.all(others.map((o) => oneCard(o.id).catch(() => null))).then((cs) => { cs = cs.filter(Boolean); if (cs.length && alt.isConnected) alt.replaceChildren(h('h3', {}, T.orIs), h('div', { class: 'strip' }, cs.map((x) => h('button', { type: 'button', class: 'mini', onclick: () => draw(x, [c, ...cs.filter((y) => y !== x)]) }, face(x), h('b', {}, x.n), h('small', {}, `${byId.get(Core.setIdOf(x.id))?.name || ''} ${x.l}`))))); });
+    }
+    function add(c, v) {
+      const k = `c:${c.id}|${v.key}`; Store.set({ [k]: (Store.get(k) || 0) + 1 }); navigator.vibrate?.([15, 40, 15]); toast(T.putIn(c.n)); if (!done.children.length) done.append(h('h3', {}, T.scanned));
+      const row = h('div', { class: 'line' }, h('button', { type: 'button', class: 'tiny', onclick: () => sheet(c) }, face(c, v)), h('span', {}, h('b', {}, c.n), h('small', {}, `${verName(v)} · ${showPrice(v)}`)), h('button', { type: 'button', onclick: () => { const n = (Store.get(k) || 0) - 1; Store.set({ [k]: n > 0 ? n : null }); row.remove(); } }, T.undo)); done.children[0].after(row); while (done.children.length > 31) done.lastChild.remove();
+      if (auto) result.replaceChildren();
+    }
+    Scan.start().catch(() => 0);
+    navigator.permissions?.query({ name: 'camera' }).then((p) => { if (p.state === 'granted' && screen === my && !stream) on(); }).catch(() => 0);
+  }
+
+  // ---- you ----
+  let installer = null; addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; screen?.install?.(); }); addEventListener('appinstalled', () => { installer = null; screen?.install?.(); });
+  const isApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  function qr(text) { const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 3} ${y + 3}h1v1h-1z`; const s = h('svg', { viewBox: `0 0 ${n + 6} ${n + 6}`, class: 'qr', 'shape-rendering': 'crispEdges', role: 'img', 'aria-label': 'QR' }); s.append(h('path', { d })); return s; }
+  const foot = () => h('footer', {}, h('img', { src: 'pickle.svg', width: 34, height: 30, alt: '' }), h('p', {}, h('a', { href: 'https://misterpicklestudios.github.io/PicklePortfolio/' }, T.by), ' · ', h('a', { href: CHASE }, T.sister)), h('small', {}, T.legal));
+  const save = (name, type, text) => { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  function youScreen() {
+    const sync = h('section', { class: 'panel' }), app = h('section', { class: 'panel' });
+    const drawSync = () => {
+      const s = Store.state, signed = Store.google;
+      put(sync, h('h2', {}, T.sync), h('p', { class: 'state', 'data-s': s }, h('i'), { live: T.syncOn(Store.devices), busy: T.syncBusy, off: T.syncOff, none: T.syncNone }[s]),
+        signed ? h('p', {}, '✓ ' + T.googleOn) : Store.googleReady ? [h('button', { type: 'button', class: 'main big', onclick: () => Store.goGoogle().catch(() => toast(T.googleFail)) }, T.google), h('p', { class: 'note' }, T.googleP + ' ' + T.googleBrand)] : null,
+        h('div', { class: 'row' }, h('button', { type: 'button', onclick: showCode }, T.linkB), h('button', { type: 'button', onclick: enterCode }, T.haveCode)));
+    };
+    const drawApp = () => { const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), droid = /Android/.test(navigator.userAgent); put(app, h('h2', {}, T.install), isApp() ? h('p', {}, '✓ ' + T.installed) : [h('p', {}, T.installP), installer ? h('button', { type: 'button', class: 'main big', onclick: async () => { const i = installer; installer = null; i.prompt(); await i.userChoice; drawApp(); } }, T.installB) : h('p', { class: 'note' }, ios ? T.installIos : droid ? T.installAndroid : T.installPc)]); };
+    const sel = (label, value, options, on) => h('label', { class: 'field' }, h('span', {}, label), h('select', { onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(value) }, l))));
+    const file = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden', 'aria-label': T.restore, onchange: async () => { try { const d = JSON.parse(await file.files[0].text()); if (d.app !== 'binderful' || !Array.isArray(d.items)) throw 0; const put = {}; for (const [k, v] of d.items) if (Core.goodEntry([k, v, 1])) put[k] = v; Store.set(put); toast(T.restored(Object.keys(put).length)); } catch { toast(T.badFile); } file.value = ''; } });
+    frame('you', 'you', h('h1', {}, T.you), h('div', { class: 'panels' }, sync, app,
+      h('section', { class: 'panel' }, h('h2', {}, T.prefs), sel(T.lang, lang, [['en', 'English'], ['nl', 'Nederlands']], (v) => { lang = v; T = TEXT[v]; ls.set('lang', v); document.documentElement.lang = v; route(); }), sel(T.cur, cur(), [['EUR', T.eur], ['USD', T.usd]], (v) => Store.set({ 's:cur': v })), sel(T.pockets, perPage(), [[4, '4 (2 × 2)'], [9, '9 (3 × 3)'], [12, '12 (4 × 3)'], [16, '16 (4 × 4)']], (v) => Store.set({ 's:pockets': +v }))),
+      h('section', { class: 'panel' }, h('h2', {}, T.data), h('div', { class: 'row' }, h('button', { type: 'button', onclick: csv }, T.csv), h('button', { type: 'button', onclick: () => save('binderful-backup.json', 'application/json', JSON.stringify({ app: 'binderful', items: [...Store.all('c:').map(([k, v]) => ['c:' + k, v]), ...Store.all('b:').map(([k, v]) => ['b:' + k, v]), ...Store.all('w:').map(([k, v]) => ['w:' + k, v])] })) }, T.backup), h('button', { type: 'button', onclick: () => file.click() }, T.restore), file),
+        h('div', { class: 'row' }, Store.account ? h('button', { type: 'button', onclick: async () => { if (await confirm((Store.waiting ? T.outWait + ' ' : '') + T.outQ, T.out)) try { await Store.leave('/api/logout'); route(); } catch { toast(T.offline); } } }, T.out) : null, h('button', { type: 'button', class: 'danger', onclick: async () => { if (await confirm(T.delQ, T.delB, true)) try { Store.account ? await Store.leave('/api/delete') : await Store.wipe(); go('#/'); route(); } catch { toast(T.offline); } } }, T.del)))), foot());
+    screen = { status: drawSync, install: drawApp, change: () => 0 }; drawSync(); drawApp();
+  }
+  async function csv() {
+    toast(T.loading); const rows = [['set', 'number', 'name', 'version', 'quantity', 'price each', 'currency', 'rarity']];
+    for (const id of ownSets()) try { const { cards } = await Store.setOf(id); for (const c of cards) for (const v of Core.versions(c)) { const n = Core.count(have, c, v), p = priceOf(v); if (n) rows.push([byId.get(id)?.name || id, c.l, c.n, verName(v), n, p ? p.amount.toFixed(2) : '', p ? cur() : '', c.r]); } } catch { return toast(T.failed); }
+    save('binderful.csv', 'text/csv', '\ufeff' + Core.toCsv(rows));
+  }
+  async function showCode() {
+    let r; try { r = await Store.link(); } catch { return toast(T.offline); } const n = Store.devices, d = modal('ask link', h('h2', {}, T.linkT), h('p', {}, T.linkP), qr(`${location.origin}/#join=${r.code}`), h('b', { class: 'code' }, r.code.replace(/(.{4})/, '$1 ')));
+    const t = setInterval(() => { if (!d.isConnected) clearInterval(t); else if (Store.devices > Math.max(1, n)) { clearInterval(t); d.close(); toast('✓ ' + T.syncOn(Store.devices)); } }, 500);
+  }
+  function enterCode(code) {
+    const inp = h('input', { type: 'text', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'ABCD EFGH', 'aria-label': T.haveCode, value: typeof code === 'string' ? code : '' }), d = modal('ask', h('h2', {}, T.linkT), h('form', { onsubmit: async (e) => { e.preventDefault(); try { await Store.join(inp.value); d.close(); toast(T.joined); } catch (x) { toast(x.status ? T.badCode : T.offline); } } }, inp, h('button', { class: 'main' }, T.joinB))); inp.focus();
+  }
+
+  // ---- start ----
+  function route() {
+    screen?.leave?.(); screen = null; document.querySelectorAll('dialog[open]').forEach((d) => d.close()); const [, a, b] = location.hash.split('/');
+    if (a === 'set' && b) binderScreen(decodeURIComponent(b)); else if (a === 'sets') setsScreen(); else if (a === 'scan') scanScreen(b && decodeURIComponent(b)); else if (a === 'find') findScreen(); else if (a === 'you') youScreen(); else shelfScreen(); scrollTo(0, 0);
+  }
+  async function arrive() {
+    const j = location.hash.match(/^#join=([\w]{8})$/), g = location.hash.match(/^#login=([\w-]{10,100})$/); if (!j && !g) return false; history.replaceState(null, '', '/#/you'); route();
+    // A code from a link is only filled in: joining someone's collection takes a tap of your own
+    if (j) enterCode(j[1]); else Store.backFromGoogle(g[1]).then(() => { toast('✓ ' + T.signedIn); }, () => toast(T.googleFail)); return true;
+  }
+  let first = true;
+  Store.on((keys, remote) => { if (!first) screen?.change?.(keys, remote); });
+  addEventListener('hashchange', async () => { if (!(await arrive())) route(); }); addEventListener('keydown', (e) => screen?.key?.(e)); addEventListener('resize', () => screen?.resize?.());
+  addEventListener('click', (e) => document.querySelectorAll('details.more[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }));
+  (async () => {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => 0);
+    await Store.open(); frame('shelf', '', h('div', { class: 'wait' }, h('span', { class: 'shuffle' }, h('i'), h('i'), h('i'))));
+    const load = async () => { [sets, rate] = await Promise.all([Store.sets(), Store.rate()]); byId = new Map(sets.map((s) => [s.id, s])); };
+    try { await load(); } catch { $app.querySelector('main').replaceChildren(h('div', { class: 'wait' }, h('p', {}, navigator.onLine ? T.failed : T.offline), h('button', { type: 'button', class: 'main', onclick: () => location.reload() }, T.again))); Store.check(); return; }
+    first = false; if (!(await arrive())) { route(); Store.check(); } else if (!/login/.test(location.hash)) Store.check();
+  })();
+})();

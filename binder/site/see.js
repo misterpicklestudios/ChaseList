@@ -88,12 +88,14 @@
     // First a coarse look at where the card lies, then closer around the best places
     let poses = [];
     for (const s of [0.88, 0.95, 1.02, 1.1]) for (const dy of [-0.09, 0, 0.09]) for (const dx of [-0.07, 0, 0.07]) poses.push(trial(dx, dy, s, 0));
-    poses = poses.filter((p) => p.at !== undefined).sort((a, b) => a.d - b.d).slice(0, 3);
+    poses = poses.filter((p) => p.at !== undefined).sort((a, b) => a.d - b.d).slice(0, 6);
+    // Not three times almost the same place for the same card: another card may win once it lies right
+    const distinct = (all, n) => { const out = [], per = new Map(); for (const p of all) { const c = per.get(p.at) || 0; if (c < (n > 2 ? 2 : 1)) { per.set(p.at, c + 1); out.push(p); if (out.length === n) break; } } return out; };
     let step = 0.035, turn = 0.045;
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 4; round++) {
       const more = [];
       for (const p of poses) for (const [a, b, c, r] of [[1, 0, 0, 0], [-1, 0, 0, 0], [0, 1, 0, 0], [0, -1, 0, 0], [0, 0, 1, 0], [0, 0, -1, 0], [0, 0, 0, 1], [0, 0, 0, -1]]) more.push(trial(p.dx + a * step, p.dy + b * step, p.s + c * step, p.rot + r * turn));
-      poses = poses.concat(more.filter((p) => p.at !== undefined)).sort((a, b) => a.d - b.d).slice(0, round ? 1 : 2); step /= 1.8; turn /= 1.8;
+      poses = poses.concat(more.filter((p) => p.at !== undefined)).sort((a, b) => a.d - b.d); poses = distinct(poses, [4, 2, 1, 1][round]); step /= 1.8; turn /= 1.8;
     }
     if (!poses.length) return { list: [], sure: false, d: Infinity };
     const p = poses[0]; trial(p.dx, p.dy, p.s, p.rot, true);

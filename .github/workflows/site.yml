@@ -23,6 +23,27 @@ jobs:
         run: node deploy.mjs
         working-directory: server
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
+  # Binderful, the sister app: the collection in a binder
+  binder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test test/*.test.js
+        working-directory: binder
+      - run: npm ci --no-audit --no-fund && npm test
+        working-directory: binder/server
+      # The card list for the scanner is made by cards.yml. Without it the app works, only the scanner waits.
+      - run: gh release download scanner -p cards.bin -D binder/site || echo "::warning::no card list for the scanner yet"
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: |
+          cd binder/site && v=${GITHUB_SHA::8}${GITHUB_RUN_ID: -4}
+          sed -i -E "s#(href|src)=\"(style\.css|[a-z]+\.js|icon\.svg)\"#\1=\"\2?v=$v\"#g" index.html && sed -i "s#VERSION = 'dev'#VERSION = '$v'#" sw.js core.js
+          grep -q "style.css?v=$v" index.html && grep -q "VERSION = '$v'" sw.js
+      - run: node deploy.mjs
+        working-directory: binder/server
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
   # The first address (GitHub Pages) sends visitors, their list and old share links on to the new one
   old-address:
     needs: online

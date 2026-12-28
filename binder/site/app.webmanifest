@@ -1,0 +1,4 @@
+{ "name": "Binderful", "short_name": "Binderful", "id": "/", "start_url": "/", "scope": "/", "display": "standalone", "background_color": "#0f3433", "theme_color": "#0f3433",
+  "description": "Your Pokémon cards in a binder: set, master set and grandmaster set.", "categories": ["lifestyle", "utilities"],
+  "icons": [ { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }, { "src": "icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" } ],
+  "shortcuts": [ { "name": "Scan cards", "url": "/#/scan", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] } ] }

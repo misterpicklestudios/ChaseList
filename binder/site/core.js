@@ -129,6 +129,7 @@
 
   const toCsv = (rows) => rows.map((r) => r.map((x) => { let s = String(x ?? ''); if (/^[=+@-]/.test(s) && isNaN(s)) s = "'" + s; return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
 
-  const Core = { setIdOf, bare, isReal, versions, pockets, count, countAny, inPocket, shown, price, progress, percent, trim, byNumber, goodEntry, newer, toCsv, KEY };
+  const VERSION = 'dev';
+  const Core = { VERSION, setIdOf, bare, isReal, versions, pockets, count, countAny, inPocket, shown, price, progress, percent, trim, byNumber, goodEntry, newer, toCsv, KEY };
   if (typeof module !== 'undefined') module.exports = Core; else root.Core = Core;
 })(globalThis);

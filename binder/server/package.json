@@ -1,0 +1,1 @@
+{"name":"binderful-server","private":true,"type":"module","license":"UNLICENSED","scripts":{"test":"node test/server.mjs"},"devDependencies":{"wrangler":"^4.177.0","ws":"^8.23.4"}}

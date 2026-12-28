@@ -1,0 +1,1 @@
+export default { async fetch(r) { const { ticket, verifier, app } = await r.json(); return verifier === 'v' && app === 'binderful' && /^[0-9a-f]$/.test(ticket || '') ? Response.json({ subject: ticket.repeat(64) }) : new Response('no', { status: 422 }); } };
