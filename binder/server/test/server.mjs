@@ -44,6 +44,7 @@ try {
   const ack = await a.see((m) => m.ack === 1); assert.deepEqual(ack.fix, [['c:sv03.5-002|reverse', 3, now]], 'an older change loses');
   assert.deepEqual((await b.see((m) => m.items)).items, [['c:sv03.5-001|normal', null, now + 10]]);
   a.send({ id: 2, put: [['s:cur', 'USD', now + 9e9]] }); assert.ok((await b.see((m) => m.items?.[0][0] === 's:cur')).items[0][2] < now + 9e7, 'a clock far ahead is held back');
+  const held = await a.see((m) => m.ack === 2); assert.equal(held.fix[0][0], 's:cur'); assert.ok(held.fix[0][2] < now + 9e7, 'and the sender hears so');
   // back after being away: only what is new
   a.ws.close(); await b.see((m) => m.devices === 1);
   b.send({ id: 2, put: [['c:sv03.5-003|holo', 1, now]] }); await b.see((m) => m.ack === 2);

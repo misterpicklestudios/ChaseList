@@ -33,7 +33,7 @@ const Scan = (() => {
     for (const s of [0.98, 0.82, 0.68, 0.56, 0.45]) {
       const w = full * s, sx = Math.max(0, W - w) / 2, sy = Math.max(0, H - w * 1.375) / 2;
       for (const [x, y] of s > 0.9 ? [[0, 0]] : [[0, 0], [0, -0.5], [0, 0.5], [-0.5, 0], [0.5, 0]]) {
-        const g = grab(pic, { cx: W / 2 + x * sx, cy: H / 2 + y * sy, w }), r = await look(g.img, g.frame, set);
+        const g = grab(pic, { cx: W / 2 + x * sx, cy: H / 2 + y * sy, w }), r = await look(g.img, g.frame, set); if (!r.list) continue;
         if (!best || r.d < best.d) best = r; if (best.d < info.limit * 0.45) return best;
       }
     }

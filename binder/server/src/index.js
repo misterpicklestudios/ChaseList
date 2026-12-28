@@ -194,6 +194,7 @@ export class Binder extends DurableObject {
         if (!old && ++size > MAX_ENTRIES) break;
         this.sql.exec('INSERT INTO kv (k, v, t, n) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET v = ?2, t = ?3, n = ?4', k, JSON.stringify(v), t, ++n);
         won.push([k, v, t]);
+        if (t !== e[2]) fix.push([k, v, t]); // the sender takes over the corrected moment, or it would ignore newer changes
       }
     });
     if (won.length) this.tell({ items: won, n }, from);

@@ -26,7 +26,7 @@
   let toastTimer; const $toast = document.getElementById('toast');
   function toast(text, act, label) { clearTimeout(toastTimer); $toast.replaceChildren(h('span', {}, text), act ? h('button', { type: 'button', onclick: () => { $toast.className = ''; act(); } }, label || T.undo) : ''); $toast.className = 'on'; toastTimer = setTimeout(() => { $toast.className = ''; }, act ? 6000 : 3200); }
   function modal(cls, ...kids) {
-    const d = h('dialog', { class: cls, onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); } }, h('button', { type: 'button', class: 'x', 'aria-label': T.close, onclick: () => d.close() }, '×'), kids);
+    const born = performance.now();    const d = h('dialog', { class: cls, onclose: () => d.remove(), onclick: (e) => { if (e.target === d && performance.now() - born > 350) d.close(); } }, h('button', { type: 'button', class: 'x', 'aria-label': T.close, onclick: () => d.close() }, '×'), kids);
     document.body.append(d); d.showModal(); return d;
   }
   function confirm(text, yes, danger) { return new Promise((ok) => { let r = false; const d = modal('ask', h('p', {}, text), h('div', { class: 'row' }, h('button', { type: 'button', class: danger ? 'danger' : 'main', onclick: () => { r = true; d.close(); } }, yes), h('button', { type: 'button', onclick: () => d.close() }, T.cancel))); d.addEventListener('close', () => ok(r)); }); }
@@ -91,7 +91,7 @@
       if (all) { const day = new Date().toISOString().slice(0, 10), eur = Math.round((cur() === 'USD' ? value / (rate || 1.1) : value) * 100) / 100; if (Math.abs((Store.get('w:' + day) ?? -1) - eur) > 0.5) Store.set({ ['w:' + day]: eur }); }
       drawGraph(graph);
     };
-    screen = { change: (keys) => { if (keys.some((k) => k.startsWith('c:') || k.startsWith('b:'))) shelf().join() === ids.join() ? fill() : route(); } }; fill();
+    screen = { change: (keys) => { if (keys.some((k) => k.startsWith('c:') || k.startsWith('b:'))) { if (shelf().join() === ids.join()) fill(); else { const d = document.querySelector('dialog[open]'); if (d) d.addEventListener('close', () => { if (screen === my) route(); }, { once: true }); else route(); } } } }; const my = screen; fill();
   }
   function drawGraph(box) {
     const f = cur() === 'USD' ? rate || 1.1 : 1, pts = Store.all('w:').sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-90).map(([d, v]) => [Date.parse(d), v * f]); if (pts.length < 2) return box.replaceChildren();
@@ -120,7 +120,7 @@
     let hold = 0, held = false;
     e.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; navigator.vibrate?.(15); sheet(p.card, act.set); }, 480); });
     for (const t of ['pointerup', 'pointerleave', 'pointercancel']) e.addEventListener(t, () => clearTimeout(hold));
-    e.addEventListener('contextmenu', (x) => { x.preventDefault(); if (!held) sheet(p.card, act.set); }); e.addEventListener('click', () => { if (held) return; n ? sheet(p.card, act.set) : putIn(p.card, p.ver || p.all[0]); });
+    e.addEventListener('contextmenu', (x) => { x.preventDefault(); clearTimeout(hold); if (!held) { held = true; sheet(p.card, act.set); setTimeout(() => { held = false; }, 600); } }); e.addEventListener('click', () => { if (held) return; n ? sheet(p.card, act.set) : putIn(p.card, p.ver || p.all[0]); });
     return e;
   }
   function putIn(c, v, n = 1) { const k = `c:${c.id}|${v.key}`, old = Store.get(k); Store.set({ [k]: (old || 0) + n }); navigator.vibrate?.(12); toast(T.putIn(c.n + (v.type === 'normal' && !v.foil ? '' : ` (${verName(v)})`)), () => Store.set({ [k]: old ?? null })); }
@@ -195,7 +195,7 @@
         const [front, back] = dir > 0 ? [oldP[1], newP[0]] : [oldP[0], newP[1]], stay = dir > 0 ? [oldP[0], newP[1]] : [newP[0], oldP[1]];
         flat.replaceChildren(stay[0], rings(), stay[1]); leaf.append(h('div', { class: 'side' }, front), h('div', { class: 'side other' }, back)); flat.append(leaf);
       } else { flat.replaceChildren(dir > 0 ? newP[0] : oldP[0]); leaf.append(dir > 0 ? oldP[0] : newP[0]); flat.append(leaf); }
-      leaf.addEventListener('animationend', () => { turning = false; if (screen === my && view === 'book') drawBook(); }, { once: true }); pager();
+      const land = (e) => { if (e && e.target !== leaf) return; clearTimeout(late); if (!turning || !leaf.isConnected) return; turning = false; if (screen === my && view === 'book') drawBook(); }, late = setTimeout(land, 900); leaf.addEventListener('animationend', land); pager();
     }
     const rings = () => h('div', { class: 'rings' }, h('i'), h('i'), h('i'));
     const bar = h('div', { class: 'pager' });
@@ -205,14 +205,14 @@
       bar.replaceChildren(h('button', { type: 'button', class: 'round', 'aria-label': T.prev, disabled: spread()[0] <= 0, onclick: () => turn(page - step) }, '‹'), h('div', { class: 'where' }, lab, map, slide), h('button', { type: 'button', class: 'round', 'aria-label': T.next, disabled: spread()[spread().length - 1] >= n - 1, onclick: () => turn(page + step) }, '›'));
     }
     function drawBook() {
-      page = Math.max(0, Math.min(pages() - 1, page)); const sp = spread(), two = sp.length > 1;
+      turning = false;      page = Math.max(0, Math.min(pages() - 1, page)); const sp = spread(), two = sp.length > 1;
       book = h('div', { class: `book p${perPage()} ${two ? 'two' : 'one'}`, style: `--h:${hue(id)}` }, h('div', { class: 'open' }, two ? [pageEl(sp[0]), rings(), pageEl(sp[1])] : pageEl(sp[0])));
-      let x0 = null, y0 = 0; book.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; }); book.addEventListener('pointerup', (e) => { if (x0 === null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(e.clientY - y0)) turn(page + (dx < 0 ? 1 : -1) * (two ? 2 : 1)); x0 = null; }); book.addEventListener('pointercancel', () => { x0 = null; });
+      let x0 = null, y0 = 0, swiped = false; book.addEventListener('click', (e) => { if (swiped) { e.stopPropagation(); e.preventDefault(); } swiped = false; }, true); book.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; }); book.addEventListener('pointerup', (e) => { if (x0 === null) return; const dx = e.clientX - x0; swiped = Math.abs(dx) > 12; if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(e.clientY - y0)) turn(page + (dx < 0 ? 1 : -1) * (two ? 2 : 1)); x0 = null; }); book.addEventListener('pointercancel', () => { x0 = null; });
       box.replaceChildren(book, bar); pager(); size();
     }
     function size() { if (!book?.isConnected) return; const sp = wide() ? 2 : 1, cols = perPage() === 4 ? 2 : perPage() === 9 ? 3 : 4, rows = perPage() === 4 ? 2 : perPage() === 16 ? 4 : 3, top = box.getBoundingClientRect().top + scrollY, room = Math.max(340, innerHeight - (sp > 1 ? Math.min(top, 330) + 92 : 250)), ratio = (cols * 245) / (rows * 337); let w = Math.min((box.clientWidth - (sp > 1 ? 80 : 28)) / sp, sp > 1 ? 720 : 560); if (sp > 1) w = Math.min(w, Math.max(300, room * ratio)); else w = Math.min(w, Math.max(250, room * ratio)); book.style.setProperty('--pw', Math.floor(w) + 'px'); }
     function drawList() {
-      const some = pk.filter((p) => { const n = Core.inPocket(have, p); return only === 'all' || (only === 'missing' ? !n : only === 'owned' ? n : p.ver ? n > 1 : Core.countAny(have, p.card, p.all) > 1); });
+      turning = false;      const some = pk.filter((p) => { const n = Core.inPocket(have, p); return only === 'all' || (only === 'missing' ? !n : only === 'owned' ? n : p.ver ? n > 1 : Core.countAny(have, p.card, p.all) > 1); });
       box.replaceChildren(some.length ? h('div', { class: 'flat' }, some.map((p) => h('div', { class: 'cell' }, pocketEl(p, act), h('b', {}, `${p.card.l} ${p.card.n}`), h('small', {}, [p.ver && p.all.length > 1 ? verName(p.ver) + ' · ' : '', showPrice(Core.shown(have, p, cur(), rate))])))) : h('p', { class: 'nothing' }, only === 'missing' ? T.nothingMiss : T.nothing));
     }
     function draw() { pk = Core.pockets(cards, level, order); drawTools(); numbers(false); view === 'book' ? drawBook() : drawList(); }
@@ -250,9 +250,9 @@
     const out = h('div', { class: 'flat found' }), q = h('input', { type: 'search', placeholder: T.searchP, 'aria-label': T.find, value: findScreen.q || '', autocomplete: 'off', oninput: () => { clearTimeout(q.t); q.t = setTimeout(run, 350); } }); let no = 0;
     async function run() {
       const w = (findScreen.q = q.value).trim(), my = ++no; if (w.length < 2) return out.replaceChildren(h('p', { class: 'nothing' }, T.searchHint));
-      const m = w.match(/^(.*?)\s*#?([A-Za-z]{0,4}\d+)(?:\/\d+)?$/), name = m ? m[1].trim() : w, num = m ? m[2] : '';
+      const m = w.match(/^(?:(.*?)\s+)?#?([A-Za-z]{0,4}\d+)(?:\/[A-Za-z]{0,4}\d+)?$/), code = m && !m[1] && /^[A-Za-z]/.test(m[2]) && !/^(TG|GG|SV|RC|SWSH|SM|XY|BW|DP|HGSS)\d/i.test(m[2]), name = m && !code ? (m[1] || '').trim() : w, num = m && !code ? m[2] : '';
       try {
-        let r = await Store.json(`https://api.tcgdex.net/v2/en/cards?${name ? 'name=' + encodeURIComponent(name) : ''}${num ? `${name ? '&' : ''}localId=${encodeURIComponent(num)}` : ''}`); if (my !== no) return;
+        let r = await Store.json(`https://api.tcgdex.net/v2/en/cards?${name ? 'name=' + encodeURIComponent(name) : ''}${num ? `${name ? '&' : ''}localId=${encodeURIComponent(Core.bare(num).match(/^([A-Z]*)/)[0] ? num.toUpperCase() : Core.bare(num))}` : ''}`); if (my !== no) return;
         r = r.filter((c) => byId.has(Core.setIdOf(c.id)) && (!num || Core.bare(c.localId) === Core.bare(num))); const date = (c) => byId.get(Core.setIdOf(c.id)).date; r.sort((a, b) => date(b).localeCompare(date(a)));
         out.replaceChildren(...(r.length ? r.slice(0, 120).map((c) => { const s = byId.get(Core.setIdOf(c.id)), card = { id: c.id, n: c.name, l: c.localId, img: c.image || '', v: [] }, mine = Store.all(`c:${c.id}|`).reduce((n, x) => n + x[1], 0); return h('button', { type: 'button', class: 'cell' + (mine ? ' mine' : ''), onclick: async (e) => { const b = e.currentTarget; b.classList.add('busy'); try { sheet(await oneCard(c.id)); } catch { toast(T.failed); } b.classList.remove('busy'); } }, face(card), h('b', {}, c.name), h('small', {}, `${s.name} · ${c.localId}`), mine ? h('i', { class: 'times' }, '×' + mine) : null); }) : [h('p', { class: 'nothing' }, T.noCards)]));
       } catch { if (my === no) out.replaceChildren(h('p', { class: 'nothing' }, navigator.onLine ? T.failed : T.offline)); }
@@ -284,7 +284,7 @@
         if (document.hidden || !video.videoWidth || document.querySelector('dialog[open]')) { await new Promise((r) => setTimeout(r, 300)); continue; }
         // Where the frame on the screen lies in the picture of the camera (the video is cropped to fill)
         const a = cam.getBoundingClientRect(), b = hole.getBoundingClientRect(), k = Math.max(a.width / video.videoWidth, a.height / video.videoHeight), ox = (video.videoWidth * k - a.width) / 2, oy = (video.videoHeight * k - a.height) / 2;
-        const g = Scan.grab(video, { cx: (b.left - a.left + b.width / 2 + ox) / k, cy: (b.top - a.top + b.height / 2 + oy) / k, w: b.width / k }), t = performance.now(), r = await Scan.look(g.img, g.frame, set); if (stop) return;
+        const g = Scan.grab(video, { cx: (b.left - a.left + b.width / 2 + ox) / k, cy: (b.top - a.top + b.height / 2 + oy) / k, w: b.width / k }), t = performance.now(), r = await Scan.look(g.img, g.frame, set); if (stop) return; if (!r.list) { await new Promise((f) => setTimeout(f, 300)); continue; }
         const first = r.list[0], ok = first && r.d < Scan.limit; hole.classList.toggle('hit', !!ok);
         if (ok) { last.empty = 0; if (first.id === last.id) last.n++; else last = { id: first.id, n: 1, empty: 0 }; if (last.n >= (r.d < Scan.limit * 0.6 ? 2 : 3) && busyCard !== first.id) { busyCard = first.id; navigator.vibrate?.(30); show(r.list, r.d, true); } }
         else if (++last.empty > 2) { last.id = ''; last.n = 0; busyCard = ''; if (first && r.d < Scan.limit * 1.6) msg.textContent = T.notSure; else msg.textContent = T.aim; }

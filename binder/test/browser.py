@@ -51,6 +51,19 @@ try:
         pc.get_by_role('button', name='List', exact=True).click(); pc.get_by_role('button', name='Missing', exact=True).click(); shot(pc, 'pc-missing'); n = pc.locator('.cell').count(); pc.locator('.cell .pocket').first.click(); expect(pc.locator('.cell')).to_have_count(n - 1)
         pc.get_by_role('button', name='Have', exact=True).click(); pc.locator('.cell .pocket').nth(2).click(); expect(pc.locator('dialog .ver')).to_have_count(3); pc.locator('.ver').nth(0).get_by_role('button', name='One more').click(); expect(pc.locator('.ver output').first).to_have_text('2'); shot(pc, 'pc-card'); pc.keyboard.press('Escape')
         pc.get_by_role('button', name='Binder', exact=True).click()
+        # a page that is still turning may not freeze the binder; dragging is not a tap
+        nxt = pc.locator('.pager button').last; pc.get_by_role('tab').nth(1).click(); at = lambda: pc.locator('.pager .where').inner_text()
+        nxt.click(); pc.wait_for_timeout(150); pc.get_by_role('button', name='List', exact=True).click(); pc.wait_for_timeout(1000); pc.get_by_role('button', name='Binder', exact=True).click(); was = at(); nxt.click(); pc.wait_for_timeout(1100); assert at() != was, 'frozen after the list'
+        nxt.click(); pc.wait_for_timeout(150); pc.set_viewport_size(dict(width=700, height=900)); pc.wait_for_timeout(1000); was = at(); pc.locator('.pager button').last.click(); pc.wait_for_timeout(1100); assert at() != was, 'frozen after resizing'; pc.set_viewport_size(dict(width=1440, height=900)); pc.wait_for_timeout(300)
+        have = pc.evaluate("Store.all('c:').length"); q = pc.locator('.pocket.out').first.bounding_box(); y = q['y'] + 60; pc.mouse.move(q['x'] + 8, y); pc.mouse.down(); pc.mouse.move(q['x'] + q['width'] - 8, y, steps=5); pc.mouse.up(); pc.wait_for_timeout(1000); assert pc.evaluate("Store.all('c:').length") == have, 'dragging ticked a card'
+        pc.locator('.pocket.out').first.click(button='right'); expect(pc.locator('dialog[open]')).to_have_count(1); pc.wait_for_timeout(700); expect(pc.locator('dialog[open]')).to_have_count(1); pc.keyboard.press('Escape'); expect(pc.locator('dialog')).to_have_count(0)
+        # what goes to Chaselist can be read there
+        pc.locator('.more summary').click(); cp.route('https://chaselist.**', lambda r: r.fulfill(body='ok'))
+        with cp.expect_page() as pop: pc.get_by_role('button', name='Send missing to Chaselist').click()
+        pop.value.wait_for_url('**#m=*'); link = pop.value.url.split('#m=')[1]; pop.value.close(); got = subprocess.run(['node', '-e', f"require('{pathlib.Path(__file__).parent}/../../site/lib.js').decodeList('{link}').then((l)=>console.log(l.items.length, l.items[0].id, l.items.some((i)=>i.version==='reverse')))"], capture_output=True, text=True).stdout; assert re.match(r'\d+ sv03.5-\d+ true', got) and int(got.split()[0]) > 50, got
+        # names with a number in them, and numbers with zeros
+        asked = []; pc.on('request', lambda r: '/v2/en/cards?' in r.url and asked.append(r.url.split('?')[1])); pc.goto(URL + '#/find')
+        for w, want in (('Porygon2', 'name=Porygon2'), ('mew 151', 'name=mew&localId=151'), ('pikachu 025/165', 'name=pikachu&localId=25'), ('#007', 'localId=7'), ('TG12', 'localId=TG12'), ('mr. mime', 'name=mr.%20mime')): pc.get_by_placeholder('Name, for').fill(w); pc.wait_for_timeout(600); assert asked[-1] == want, (w, asked[-1])
         # link the phone, both live
         pc.goto(URL + '#/you'); pc.get_by_role('button', name='Show a code').click(); code = pc.locator('.code').inner_text(); shot(pc, 'pc-code')
         ph.goto(URL + '#join=' + code.replace(' ', '')); ph.get_by_role('button', name='Koppel', exact=True).click(); expect(ph.locator('#toast')).to_contain_text('Gekoppeld'); expect(pc.locator('dialog')).to_have_count(0); shot(ph, 'phone-you'); fits(ph, 'you'); shot(pc, 'pc-you')
