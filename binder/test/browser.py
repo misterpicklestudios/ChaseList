@@ -38,6 +38,11 @@ try:
         cp = b.new_context(viewport=dict(width=1440, height=900), locale='en-GB', service_workers='block'); cm = b.new_context(viewport=dict(width=390, height=844), device_scale_factor=2, has_touch=True, is_mobile=True, locale='nl-BE', service_workers='block')
         pc, ph = watch(cp, 'pc', errs), watch(cm, 'phone', errs); shot = lambda p, n: (p.wait_for_timeout(700), p.screenshot(path=str(out / f'{n}.png')))
         def fits(p, n): assert p.evaluate('document.documentElement.scrollWidth <= innerWidth'), n + ' is too wide'
+        def until(p, js, ms):
+            for _ in range(ms // 100):
+                if p.evaluate(js): return
+                p.wait_for_timeout(100)
+            raise AssertionError('never: ' + js)
         pc.goto(URL); expect(pc.get_by_text('Your cards deserve a binder')).to_be_visible(); shot(pc, 'pc-empty'); ph.goto(URL); shot(ph, 'phone-empty'); fits(ph, 'empty')
         pc.get_by_role('link', name='Pick a set').click(); expect(pc.locator('.settile')).to_have_count(2); shot(pc, 'pc-sets'); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
         expect(pc.locator('.pocket.out')).to_have_count(9); fits(pc, 'binder')
@@ -91,6 +96,11 @@ try:
         if ph.get_by_role('button', name='Zet de camera aan').is_visible(): ph.get_by_role('button', name='Zet de camera aan').click()
         expect(ph.locator('.hitcard h2')).to_have_text('Wartortle', timeout=20000); shot(ph, 'phone-hit'); fits(ph, 'hit'); ph.locator('.chips button', has_text='Reverse holo').first.click(); ph.get_by_role('button', name='Steek erin').click(); pc.wait_for_timeout(700); assert pc.evaluate("Store.get('c:sv03.5-007|reverse')") == before + 1, 'the PC did not get the scanned card'
         ph.locator('input[type=file]').set_input_files(str(out / 'table.jpg')); expect(ph.locator('.hitcard h2')).to_have_text('Wartortle', timeout=20000); shot(ph, 'phone-scanned')
+        # a network that stops live lines: the same cards, by plain requests
+        cs = b.new_context(viewport=dict(width=1024, height=768), locale='en-GB', service_workers='block'); cs.add_init_script("window.WebSocket = class { constructor() { this.readyState = 0; setTimeout(() => { this.readyState = 3; this.onclose?.({ code: 1006 }); }, 20); } send() {} close() {} }"); sc = watch(cs, 'school', errs)
+        code = pc.evaluate("Store.link().then((r) => r.code)"); sc.goto(URL + '#join=' + code); sc.get_by_role('button', name='Link', exact=True).click(); mine = pc.evaluate("Store.all('c:').length"); until(sc, f"Store.all('c:').length === {mine}", 15000)
+        pc.evaluate("Store.set({'c:sv08-020|normal': 1})"); pc.wait_for_timeout(500); sc.evaluate("Store.set({'c:sv08-021|normal': 1})"); until(pc, "Store.get('c:sv08-021|normal') === 1", 5000)
+        sc.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); until(sc, "Store.get('c:sv08-020|normal') === 1", 5000); assert sc.evaluate("Store.waiting") == 0; sc.goto(URL + '#/you'); shot(sc, 'school'); pc.evaluate("Store.set({'c:sv08-020|normal': null, 'c:sv08-021|normal': null})"); cs.close()
         # complete a set
         pc.get_by_role('button', name='Fill by number').click(); pc.get_by_placeholder('1-9, 12').fill('1-95'); pc.get_by_role('button', name='Put them in').click(); expect(pc.locator('.won')).to_contain_text('Complete'); pc.wait_for_timeout(500); pc.screenshot(path=str(out / 'pc-complete.png'))
         pc.goto(URL + '#/'); shot(pc, 'pc-shelf'); fits(pc, 'shelf')

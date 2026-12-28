@@ -117,6 +117,13 @@ async function api(request, env, url) {
     return box(env, me.account).fetch(to);
   }
   if (request.method !== 'POST' || !same) throw new Refused(404, 'not-found');
+  // The live line by plain requests, for networks that stop it
+  if (path === 'POST /api/sync') {
+    if (!me) throw new Refused(401, 'signed-out');
+    const m = await request.text().then((t) => (t.length > 1e6 ? null : JSON.parse(t))).catch(() => null);
+    if (!m || typeof m !== 'object') throw new Refused(400, 'bad-request');
+    return reply(await box(env, me.account).answer(m, (await hash('tag:' + me.account)).slice(0, 12)));
+  }
   await limit(env.DOOR_LIMIT);
   const body = await request.text().then((t) => (t.length > 2000 ? null : JSON.parse(t || '{}'))).catch(() => null);
   if (!body || typeof body !== 'object') throw new Refused(400, 'bad-request');
@@ -220,17 +227,23 @@ export class Binder extends DurableObject {
   }
   webSocketMessage(ws, data) {
     let m; try { m = JSON.parse(data); } catch { return; }
+    for (const x of this.answer(m, ws.deserializeAttachment(), ws)) ws.send(JSON.stringify(x));
+    if (m?.hello) this.tell({ devices: this.devices() });
+  }
+  answer(m, tag, ws) {
+    const out = [];
     if (m?.hello) {
-      const tag = ws.deserializeAttachment(), since = m.tag === tag && Number.isSafeInteger(m.since) ? m.since : 0;
+      const since = m.tag === tag && Number.isSafeInteger(m.since) ? m.since : 0;
       const rows = this.sql.exec('SELECT k, v, t, n FROM kv WHERE n > ? ORDER BY n', since).toArray();
       // "fresh" tells a device that comes from somewhere else to send everything it has
-      ws.send(JSON.stringify({ welcome: true, tag, fresh: m.tag !== tag, n: since }));
-      for (let i = 0; i < rows.length; i += 2000) { const some = rows.slice(i, i + 2000); ws.send(JSON.stringify({ items: some.map((r) => [r.k, JSON.parse(r.v), r.t]), n: some[some.length - 1].n, old: true })); }
-      ws.send(JSON.stringify({ ready: true })); this.tell({ devices: this.devices() });
+      out.push({ welcome: true, tag, fresh: m.tag !== tag, n: since });
+      for (let i = 0; i < rows.length; i += 2000) { const some = rows.slice(i, i + 2000); out.push({ items: some.map((r) => [r.k, JSON.parse(r.v), r.t]), n: some[some.length - 1].n, old: true }); }
+      out.push({ ready: true });
     } else if (Array.isArray(m?.put) && m.put.length <= 2000) {
       const { fix, n } = this.put(m.put, ws);
-      ws.send(JSON.stringify({ ack: m.id, fix, n }));
+      out.push({ ack: m.id, fix, n });
     }
+    return out;
   }
   webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch { /* closed */ } this.tell({ devices: this.devices(ws) }, ws); }
 }

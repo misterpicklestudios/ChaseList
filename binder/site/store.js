@@ -28,7 +28,7 @@ const Store = (() => {
   const all = (prefix) => [...mem].filter(([k, e]) => k.startsWith(prefix) && e[0] !== null).map(([k, e]) => [k.slice(prefix.length), e[0]]);
 
   // ---- live line ----
-  let ws = null, tries = 0, timer = 0, account = ls.get('account', null), state = account ? 'off' : 'none', devices = 1, sent = new Map(), no = 0, ready = false, beat = 0;
+  let ws = null, tries = 0, timer = 0, account = ls.get('account', null), state = account ? 'off' : 'none', devices = 1, sent = new Map(), no = 0, ready = false, beat = 0, shut = 0;
   const status = (s, d) => { if (d) devices = d; state = s; hooks.status?.(); };
   function push() { clearTimeout(push.t); push.t = setTimeout(() => {
     if (!ready || !ws) return; const waiting = new Set([...sent.values()].flatMap((m) => m.map((x) => x[0])));
@@ -40,20 +40,36 @@ const Store = (() => {
     if (keys.length) { save(keys); tabs?.postMessage(keys.map((k) => [k, ...mem.get(k)])); }
     return keys;
   }
+  // Some networks (schools, offices) stop a live line. Then the same messages go by plain requests, and "ping" asks for news.
+  function plainLine() {
+    let row = Promise.resolve();
+    const me = { readyState: 1, close(code) { if (me.readyState === 3) return; me.readyState = 3; setTimeout(() => me.onclose({ code })); }, send(data) {
+      row = row.then(async () => {
+        if (me.readyState !== 1) return; const ping = data === 'ping'; if (ping && document.hidden) return me.onmessage({ data: 'pong' });
+        const r = await fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ping ? hello() : data }); if (!r.ok) return me.close(r.status === 401 ? 4001 : 1006);
+        for (const m of await r.json()) if (me.readyState === 1) me.onmessage({ data: JSON.stringify(m) });
+        if (ping) me.onmessage({ data: 'pong' });
+      }).catch(() => me.close(1006));
+    } };
+    setTimeout(() => me.onopen()); return me;
+  }
+  const hello = () => JSON.stringify({ hello: true, tag: ls.get('tag', ''), since: ls.get('since', 0) });
   function connect() {
     clearTimeout(timer); if (!account || ws || !navigator.onLine) return;
-    const me = ws = new WebSocket(location.origin.replace('http', 'ws') + '/api/live'); ready = false; sent.clear();
-    me.onopen = () => me.send(JSON.stringify({ hello: true, tag: ls.get('tag', ''), since: ls.get('since', 0) }));
+    const plain = shut > 1, me = ws = plain ? plainLine() : new WebSocket(location.origin.replace('http', 'ws') + '/api/live'); let opened = false; ready = false; sent.clear();
+    if (!plain) setTimeout(() => { if (me.readyState === 0) me.close(); }, 10000);
+    me.onopen = () => { opened = true; me.send(hello()); };
     me.onmessage = (e) => {
       if (e.data === 'pong') { beat = 0; return; } const m = JSON.parse(e.data);
       if (m.welcome) { if (m.fresh) { for (const k of mem.keys()) dirty.add(k); ls.set('since', 0); } ls.set('tag', m.tag); }
       if (m.items) { const k = take(m.items); if (k.length) tell(k, m.old ? 'old' : true); }
       if (m.fix) { for (const [k, , t] of sent.get(m.ack) || []) if (mem.get(k)?.[1] === t) dirty.delete(k); save((sent.get(m.ack) || []).map((x) => x[0])); sent.delete(m.ack); const k = m.fix.map((x) => { mem.set(x[0], [x[1], x[2]]); dirty.delete(x[0]); return x[0]; }); if (k.length) { save(k); tell(k, true); } push(); }
-      if (m.n) ls.set('since', Math.max(m.n, ls.get('since', 0)));
+      // By plain requests an answer to our own change says nothing about changes of others in between
+      if (m.n && !(plain && m.fix)) ls.set('since', Math.max(m.n, ls.get('since', 0)));
       if (m.ready) { ready = true; tries = 0; status('live'); push(); }
       if (m.devices) status(state, m.devices);
     };
-    me.onclose = (e) => { if (ws !== me) return; ws = null; ready = false; status(account ? 'off' : 'none'); if (e.code === 4001) check(); else timer = setTimeout(tries > 2 ? check : connect, Math.min(60000, 1000 * 2 ** tries++) * (0.7 + Math.random() * 0.6)); };
+    me.onclose = (e) => { if (ws !== me) return; shut = opened ? 0 : shut + 1; ws = null; ready = false; status(account ? 'off' : 'none'); if (e.code === 4001) check(); else timer = setTimeout(tries > 2 ? check : connect, Math.min(60000, 1000 * 2 ** tries++) * (0.7 + Math.random() * 0.6)); };
   }
   setInterval(() => { if (ws?.readyState === 1) { if (++beat > 2) { beat = 0; ws.close(); } else ws.send('ping'); } }, 25000);
   addEventListener('online', () => { tries = 0; connect(); }); addEventListener('offline', () => { ws?.close(); });
