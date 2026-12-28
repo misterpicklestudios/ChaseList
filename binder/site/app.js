@@ -115,7 +115,7 @@
   const blank = (c) => h('span', { class: 'blank' }, h('b', {}, c.n), h('small', {}, c.l));
   function pocketEl(p, act) {
     const n = Core.inPocket(have, p), v = Core.shown(have, p, cur(), rate), short = p.ver || n ? verShort(v) : '', label = `${p.card.l} ${p.card.n}, ${verName(v)}, ${n ? T.haveAlready(n) : T.missing}`;
-    const e = h('button', { type: 'button', class: `pocket ${n ? 'in' : 'out'}`, 'data-id': p.id, 'aria-label': label, title: `${p.card.n} · ${verName(v)} · ${showPrice(v)}` }, face(p.card, v), n ? null : h('span', { class: 'gap' }, h('b', {}, p.card.l), h('small', {}, showPrice(v))), short && h('i', { class: 'tag ' + (v.foil || v.type), title: verName(v) }, short), n > 1 && h('i', { class: 'times' }, '×' + n), h('span', { class: 'gloss' }));
+    const e = h('button', { type: 'button', class: `pocket ${n ? 'in' : 'out'}`, 'data-id': p.id, 'aria-label': label, title: `${p.card.n} · ${verName(v)} · ${showPrice(v)}` }, face(p.card, v), n ? null : h('span', { class: 'gap' }, h('b', {}, p.card.l), h('small', {}, showPrice(v))), short && h('i', { class: 'tag ' + (v.stamp.length || v.foil || v.subtype ? 'special' : v.type), title: verName(v) }, short), n > 1 && h('i', { class: 'times' }, '×' + n), h('span', { class: 'gloss' }));
     let hold = 0, held = false;
     e.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; navigator.vibrate?.(15); sheet(p.card, act.set); }, 480); });
     for (const t of ['pointerup', 'pointerleave', 'pointercancel']) e.addEventListener(t, () => clearTimeout(hold));
