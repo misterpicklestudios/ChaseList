@@ -29,7 +29,7 @@
   function options(id, img) {
     const out = [], [set, l] = split(JA.bare(id)), p = of(id); if (img) out.push({ s: `${img}/low.webp`, b: `${img}/high.webp`, kind: 'own' });
     if (JA.is(id)) { const to = `${set.toLowerCase().replace(/-/g, '')}_ja`; out.push({ ...scr(`${to}-${plain(l)}`), kind: 'own', miss: '244x342', set: to }); }
-    else if (d?.more.includes(set)) out.push({ ...scr(`${set}-${plain(l)}`), kind: 'own', miss: '245x341' });
+    else if (d?.more?.includes(set)) out.push({ ...scr(`${set}-${plain(l)}`), kind: 'own', miss: '245x341' });
     if (p) out.push({ s: url(p.to), b: url(p.to, true), kind: p.kind, miss: scry.has(split(p.to)[0]) ? '245x341' : '640x892' }); return out;
   }
   // Puts the first one that works in an <img>. done(option), or done(null) when there is none

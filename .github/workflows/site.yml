@@ -37,7 +37,10 @@ jobs:
       # The card list for the scanner is made by cards.yml. Without it the app works, only the scanner waits.
       - run: gh release download scanner -p 'cards*.bin' -D binder/site || echo "::warning::no card list for the scanner yet"
         env: { GH_TOKEN: '${{ github.token }}' }
-      - run: gh release download scanner -p photos.json -D binder/site --clobber || echo "using the photo list of the repository"
+      # The weekly photo list, but only when it has the same shape as the one in the repository
+      - run: |
+          gh release download scanner -p photos.json -D /tmp/new || exit 0
+          node -e "const f=require('fs'),a=JSON.parse(f.readFileSync('/tmp/new/photos.json')),p='binder/site/photos.json',b=JSON.parse(f.readFileSync(p)),n=(x)=>Object.keys(x.ja).length+Object.keys(x.names).length;if(a.v===b.v&&n(a)>=n(b))f.copyFileSync('/tmp/new/photos.json',p);console.log(a.v,b.v,n(a),n(b))"
         env: { GH_TOKEN: '${{ github.token }}' }
       - run: |
           cd binder/site && v=${GITHUB_SHA::8}${GITHUB_RUN_ID: -4}
