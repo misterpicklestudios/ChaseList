@@ -1,21 +1,39 @@
 name: site
 on: { push: { branches: [main] }, workflow_dispatch: }
 permissions: { contents: read, pages: write, id-token: write }
-concurrency: { group: pages, cancel-in-progress: true }
+concurrency: { group: pages, cancel-in-progress: false }
 jobs:
-  site:
+  online:
     runs-on: ubuntu-latest
-    environment: { name: github-pages, url: '${{ steps.out.outputs.page_url }}' }
+    outputs: { url: '${{ steps.go.outputs.url }}' }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - run: node --test test/lib.test.js
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: npm test
+        working-directory: server
       # A version in every address, so browsers never mix an old file with a new page
       - run: |
           sed -i -E "s#(href|src)=\"(style\.css|[a-z]+\.js|icon\.svg)\"#\1=\"\2?v=${GITHUB_SHA::8}\"#g" site/index.html
           grep -q "style.css?v=${GITHUB_SHA::8}" site/index.html
+      - id: go
+        run: node deploy.mjs
+        working-directory: server
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
+  # The first address (GitHub Pages) sends visitors, their list and old share links on to the new one
+  old-address:
+    needs: online
+    runs-on: ubuntu-latest
+    environment: { name: github-pages }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cp site/lib.js old/lib.js
+          sed -i "s#NEW_ADDRESS#${{ needs.online.outputs.url }}#g" old/index.html
       - uses: actions/configure-pages@v5
-        with: { enablement: true }
       - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-      - id: out
-        uses: actions/deploy-pages@v4
+        with: { path: old }
+      - uses: actions/deploy-pages@v4

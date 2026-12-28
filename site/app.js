@@ -13,7 +13,7 @@
   if (!TEXT[lang]) lang = 'en';
   let T = TEXT[lang];
   let mine = Lib.cleanList(store.get('list', { name: '', items: [] }));
-  const saveMine = () => store.set('list', mine);
+  const saveMine = () => { store.set('list', mine); later(1200); };
 
   // ---- small page helper; text is always inserted as text, never as HTML ----
   function h(tag, props, ...kids) {
@@ -45,7 +45,7 @@
 
   // ---- card data ----
   async function getJSON(path) {
-    const r = await fetch(path.startsWith('http') ? path : API + path, { signal: AbortSignal.timeout?.(15000) });
+    const r = await fetch(path.startsWith('http') || path.startsWith('/') ? path : API + path, { signal: AbortSignal.timeout?.(15000) });
     if (r.status === 404) return null;
     if (!r.ok) throw new Error('http ' + r.status);
     return r.json();
@@ -57,17 +57,36 @@
   const slot = () => new Promise((ok) => { const go = () => { running++; ok(); }; running < 6 ? go() : queue.push(go); });
   const free = () => { running--; queue.shift()?.(); };
 
+  // Our own server keeps card data half a day; ids asked at the same moment share one request
+  let batch = null, serverCards = true;
+  function fromServer(id) {
+    if (!serverCards) return Promise.resolve(null);
+    if (!batch) {
+      const b = batch = { ids: [] };
+      b.answer = new Promise((ok) => setTimeout(ok, 15)).then(async () => {
+        batch = null;
+        const all = {};
+        for (let i = 0; i < b.ids.length; i += 40) Object.assign(all, (await getJSON('/api/cards?ids=' + b.ids.slice(i, i + 40).map(encodeURIComponent).join(',')))?.cards);
+        return all;
+      }).catch(() => { serverCards = false; setTimeout(() => { serverCards = true; }, 60000); return {}; });
+    }
+    batch.ids.push(id);
+    return batch.answer.then((all) => all[id] || null);
+  }
+
   function getCard(id) {
     const hit = cardCache[id];
     if (hit && Date.now() - hit.at < HALF_DAY) return Promise.resolve(hit.card);
     if (pending.has(id)) return pending.get(id);
     const job = (async () => {
+      const own = fromServer(id); // asked before waiting for a turn, so all cards travel in one request
       await slot();
       try {
+        const kept = await own;
+        if (kept) { cardCache[id] = kept; store.set('cards', cardCache); return kept.card; }
         const c = await getJSON('cards/' + encodeURIComponent(id));
         if (!c) return null;
-        const card = { id: c.id, name: c.name, localId: c.localId, image: c.image, rarity: c.rarity, set: { name: c.set?.name, total: c.set?.cardCount?.official }, variants: c.variants, pricing: c.pricing,
-          variants_detailed: (c.variants_detailed || []).map(({ type, subtype, size, stamp, pricing }) => ({ type, subtype, size, stamp, pricing })) };
+        const card = Lib.trimCard(c);
         cardCache[id] = { at: Date.now(), card };
         const ids = Object.keys(cardCache);
         if (ids.length > 250) ids.sort((a, b) => cardCache[a].at - cardCache[b].at).slice(0, 50).forEach((k) => delete cardCache[k]);
@@ -85,7 +104,7 @@
   let sets = null;
   async function getSets() {
     if (sets) return sets;
-    const all = (await getJSON('sets')) || [];
+    const all = (await getJSON('/api/sets').catch(() => null)) || (await getJSON('sets')) || [];
     sets = all.filter((s) => Lib.isReal(s.id + '-1')).map((s, order) => ({ id: s.id, name: s.name, order, total: s.cardCount?.official }));
     sets.byId = new Map(sets.map((s) => [s.id, s]));
     return sets;
@@ -223,10 +242,13 @@
         item.note ? h('p', { class: 'note' }, item.note) : '',
         priceStack(card, item));
       if (shared) {
-        const k = item.id + '|' + item.version, box = h('input', { type: 'checkbox', checked: !!shared.bought[k] });
+        const k = Lib.itemKey(item), box = h('input', { type: 'checkbox', value: k, checked: !!shared.bought[k] });
         li.classList.toggle('bought', box.checked);
-        box.addEventListener('change', () => { box.checked ? shared.bought[k] = 1 : delete shared.bought[k]; store.set('bought', shared.bought); li.classList.toggle('bought', box.checked); shared.count(); });
-        li.append(h('label', { class: 'check', title: T.boughtHint }, box, T.bought));
+        box.addEventListener('change', async () => {
+          const on = box.checked, set = (v) => { box.checked = v; v ? shared.bought[k] = 1 : delete shared.bought[k]; li.classList.toggle('bought', v); shared.count(); };
+          set(on); box.disabled = true; if (!(await shared.save(k, on))) set(!on); box.disabled = false;
+        });
+        li.append(h('label', { class: 'check', hidden: !!shared.hide, title: shared.live ? T.boughtAll : T.boughtHint }, box, T.bought));
       }
       return card;
     };
@@ -310,6 +332,115 @@
     }
   }
 
+  // ---- saving online ----
+  // Everything is stored on this device first; the server follows. `base` is the last version both agreed on.
+  const EMPTY = { name: '', items: [] };
+  let status = '', timer, sending = null, wait = 5000;
+  const link = () => store.get('sync', {});
+  const setLink = (v) => store.set('sync', v);
+  function setStatus(s) { status = s; document.querySelectorAll('.sync').forEach((e) => { e.dataset.s = s; e.textContent = { ok: T.stOk, busy: T.stBusy, later: T.stLater, off: T.stOff }[s] || ''; }); }
+  function later(ms) { if (link().off) return setStatus('off'); if (!mine.items.length && !link().rev) return; setStatus('busy'); clearTimeout(timer); timer = setTimeout(push, ms); }
+  async function call(method, path, key, body) {
+    const r = await fetch(path, { method, headers: { ...(key ? { 'x-key': key } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(12000) });
+    if (!(r.headers.get('content-type') || '').includes('json')) throw new Error('no server');
+    return { status: r.status, body: await r.json() };
+  }
+  // An open window may be editing a card, so changes from elsewhere wait until it is closed
+  const windowClosed = () => new Promise((ok) => { const look = () => document.querySelector('dialog[open]:not(.calm)') ? setTimeout(look, 400) : ok(); look(); });
+  async function takeIn(remote) {
+    await windowClosed();
+    const s = link(), now = Lib.merge(s.base || EMPTY, mine, remote.list), changed = !Lib.sameList(now, mine);
+    setLink({ ...s, rev: remote.rev, base: Lib.cleanList(remote.list) });
+    if (!changed) return;
+    mine = now; store.set('list', mine);
+    if (!location.hash && view === 'mine') render(); else refreshMarks();
+  }
+  function push() {
+    clearTimeout(timer);
+    return sending ||= (async () => {
+      await null; // `sending` has to be set before this can finish
+      try {
+        for (let round = 0; round < 6; round++) {
+          let s = link();
+          if (s.off) return setStatus('off');
+          if (!mine.items.length && !s.rev) return setStatus('');
+          if (!s.key) { const key = Lib.newKey(); s = { key, id: await Lib.publicId(key), rev: 0, base: EMPTY }; setLink(s); }
+          if (s.rev && Lib.sameList(mine, s.base) && s.lang === lang) { wait = 5000; return setStatus('ok'); }
+          setStatus('busy');
+          const sent = structuredClone(mine), l = lang, r = await call('PUT', '/api/mine', s.key, { rev: s.rev, lang: l, list: sent });
+          if (link().key !== s.key) continue; // another list was opened meanwhile
+          if (r.status === 200) setLink({ ...s, rev: r.body.rev, base: sent, lang: l });
+          else if (r.status === 409) await takeIn(r.body);
+          else throw new Error('http ' + r.status);
+        }
+        throw new Error('busy');
+      } catch {
+        setStatus('later'); wait = Math.min(wait * 2, 300000); timer = setTimeout(push, wait);
+      } finally { sending = null; }
+    })();
+  }
+  async function pull() {
+    const s = link();
+    if (!s.rev || s.off || sending) return;
+    try {
+      const r = await call('GET', '/api/mine', s.key);
+      if (link().key !== s.key) return;
+      if (r.status === 200) { if (r.body.rev !== s.rev) await takeIn(r.body); push(); }
+      else if (r.status === 404) { setLink({ ...s, rev: 0, base: EMPTY }); push(); } else throw 0;
+    } catch { setStatus('later'); }
+  }
+  addEventListener('online', () => { wait = 5000; push(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (status === 'busy') push(); } else pull(); });
+
+  async function openCode(key) {
+    const r = await call('GET', '/api/mine', key);
+    if (r.status !== 200) return null;
+    return async () => {
+      mine = Lib.merge(EMPTY, mine, r.body.list); store.set('list', mine);
+      setLink({ key, id: await Lib.publicId(key), rev: r.body.rev, base: Lib.cleanList(r.body.list), lang: r.body.lang });
+      push(); view = 'mine'; if (location.hash) location.hash = ''; else render(); toast(T.linkedMsg);
+    };
+  }
+  function qr(text) {
+    const q = qrcode(0, 'M'); q.addData(text); q.make();
+    const n = q.getModuleCount(), ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path'); let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+    svg.setAttribute('viewBox', `0 0 ${n + 8} ${n + 8}`); svg.setAttribute('shape-rendering', 'crispEdges'); svg.setAttribute('class', 'qr'); path.setAttribute('d', d); svg.append(path); return svg;
+  }
+  const copy = async (text, done) => { try { await navigator.clipboard.writeText(text); toast(done); } catch { toast(text); } };
+  function codeForm(close) {
+    const input = h('input', { type: 'text', id: 'code', placeholder: T.codePh, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false }), msg = h('p', { class: 'hint', role: 'status' });
+    return h('form', { class: 'field', onsubmit: async (e) => {
+      e.preventDefault(); const key = Lib.readKey(input.value); if (!key) { msg.textContent = T.badCode; return; }
+      msg.textContent = T.wait;
+      try { const use = await openCode(key); if (!use) { msg.textContent = T.noCode; return; } close(); await use(); } catch { msg.textContent = T.offline; }
+    } }, h('label', { for: 'code' }, T.haveT), h('div', { class: 'row' }, input, h('button', { type: 'submit' }, T.link)), msg);
+  }
+  function codeDialog() { const d = modal(T.haveT, h('div', { class: 'sharebox' }, h('h2', {}, T.have), codeForm(() => d.close()))); }
+  async function deviceDialog() {
+    await push();
+    const s = link();
+    if (s.off || !s.rev) {
+      const d = modal(T.devT, h('div', { class: 'sharebox' }, h('h2', {}, T.devT), h('p', {}, s.off ? T.stOff : T.stLater), h('button', { type: 'button', class: 'main', onclick: async () => { d.close(); if (s.off) setLink({}); await push(); deviceDialog(); } }, s.off ? T.again : T.retry), codeForm(() => d.close())));
+      return;
+    }
+    let sure = false;
+    const del = h('button', { type: 'button', class: 'plain', onclick: async () => {
+      if (!sure) { sure = true; del.textContent = T.delSure; return; }
+      try { const r = await call('DELETE', '/api/mine', s.key); if (r.status !== 200) throw 0; setLink({ off: true }); setStatus('off'); d.close(); toast(T.deleted); } catch { toast(T.offline); }
+    } }, T.del_);
+    const d = modal(T.devT, h('div', { class: 'sharebox' }, h('h2', {}, T.devT), h('p', {}, T.devScan), qr(baseUrl() + '#k=' + s.key),
+      h('div', {}, h('b', {}, T.devCode), h('p', { class: 'code' }, Lib.showKey(s.key)), h('button', { type: 'button', onclick: () => copy(Lib.showKey(s.key), T.codeCopied) }, T.copyCode)),
+      h('p', { class: 'hint' }, T.devWarn), codeForm(() => d.close()), del));
+  }
+  async function askToUse(key) {
+    try {
+      const use = await openCode(key); if (!use) { toast(T.noCode); return; }
+      if (link().key === key) return;
+      const d = modal(T.askT, h('div', { class: 'sharebox' }, h('h2', {}, T.askT), h('p', {}, T.ask), h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: () => { d.close(); use(); } }, T.yes), h('button', { type: 'button', onclick: () => d.close() }, T.cancel))));
+    } catch { toast(T.offline); }
+  }
+
   // ---- share ----
   const baseUrl = () => location.href.split('#')[0];
   async function shareDialog() {
@@ -317,28 +448,33 @@
     const out = h('input', { type: 'text', readOnly: true, 'aria-label': 'Link', onfocus: () => out.select() });
     const name = h('input', { type: 'text', id: 'who', maxlength: 40, placeholder: T.namePh, value: mine.name });
     const go = h('a', { target: '_blank', rel: 'noopener' }, T.preview);
-    const make = async () => { url = baseUrl() + '#w=' + await Lib.encodeList(mine) + (lang === 'en' ? '' : '&l=' + lang); out.value = url; go.href = url; };
-    name.addEventListener('input', () => { mine.name = name.value; saveMine(); make(); });
+    const info = h('p', { class: 'hint' });
+    const make = async () => {
+      const s = link(), live = s.rev && !s.off, l = lang === 'en' ? '' : '&l=' + lang;
+      url = baseUrl() + (live ? '#l=' + s.id : '#w=' + await Lib.encodeList(mine)) + l; out.value = url; go.href = url; info.textContent = live ? T.shareInfo : T.shareOld;
+    };
+    await Promise.race([push(), new Promise((ok) => setTimeout(ok, 5000))]);
+    name.addEventListener('input', () => { mine.name = name.value; saveMine(); if (url.includes('#w=')) make(); });
     await make();
     modal(T.shareT, h('div', { class: 'sharebox' }, h('h2', {}, T.shareT),
       h('div', { class: 'field' }, h('label', { for: 'who' }, T.yourName), name, h('p', { class: 'hint' }, T.nameHint)),
       out,
       h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'main', onclick: async () => { await make(); try { await navigator.clipboard.writeText(url); toast(T.linkCopied); } catch { out.focus(); out.select(); if (document.execCommand('copy')) toast(T.linkCopied); } } }, T.copyLink),
-        navigator.share ? h('button', { type: 'button', onclick: async () => { await make(); navigator.share({ title: T.sharedT(mine.name.trim()), url }).catch(() => {}); } }, T.shareVia) : null),
-      h('p', { class: 'hint' }, T.shareInfo), go));
+        h('button', { type: 'button', class: 'main', onclick: async () => { push(); try { await navigator.clipboard.writeText(url); toast(T.linkCopied); } catch { out.focus(); out.select(); if (document.execCommand('copy')) toast(T.linkCopied); } } }, T.copyLink),
+        navigator.share ? h('button', { type: 'button', onclick: () => { push(); navigator.share({ title: T.sharedT(mine.name.trim()), url }).catch(() => {}); } }, T.shareVia) : null),
+      info, go)).classList.add('calm');
   }
 
   // ---- screens ----
   let view = 'mine', refreshMarks = () => {}, lastSearch = { text: '', set: '' }, turn = 0;
 
   function header(active) {
-    const n = mine.items.length, inShared = location.hash.startsWith('#w=');
+    const n = mine.items.length, inShared = /^#[wl]=/.test(location.hash);
     const go = (v) => (e) => { if (!inShared) { e.preventDefault(); show(v); } else if (v === 'search') { view = 'search'; wanted = 'search'; } };
     const tab = (v, text, count) => h('a', { href: '#', class: active === v ? 'here' : null, 'aria-current': active === v ? 'page' : null, onclick: go(v) }, text, count ? h('span', { class: 'n' }, String(count)) : null);
     return h('header', {}, h('div', { class: 'in' }, h('a', { class: 'brand', href: '#', 'aria-label': APP_NAME, onclick: go('mine') }, h('img', { src: 'icon.svg', alt: '', width: '40', height: '40' }), h('span', {}, APP_NAME)),
       h('nav', {}, tab('search', T.add), tab('mine', T.mine, n)),
-      h('button', { type: 'button', class: 'lang', lang: lang === 'nl' ? 'en' : 'nl', onclick: () => { lang = lang === 'nl' ? 'en' : 'nl'; T = TEXT[lang]; store.set('lang', lang); render(); } }, lang === 'nl' ? 'English' : 'Nederlands')));
+      h('button', { type: 'button', class: 'lang', lang: lang === 'nl' ? 'en' : 'nl', onclick: () => { lang = lang === 'nl' ? 'en' : 'nl'; T = TEXT[lang]; store.set('lang', lang); render(); if (link().rev) later(1200); } }, lang === 'nl' ? 'English' : 'Nederlands')));
   }
   function footer() {
     const face = h('span', { class: 'pickle' }); fetch('pickle.svg').then((r) => r.ok ? r.text() : '').then((s) => { face.innerHTML = s; face.firstElementChild?.setAttribute('aria-hidden', 'true'); }).catch(() => {});
@@ -381,7 +517,7 @@
     T.tabs.forEach((t, i) => tabs.append(h('button', { type: 'button', onclick: () => pick(i) }, t)));
     pick(1);
     $app.replaceChildren(header('mine'), h('main', { class: 'home' },
-      h('section', { class: 'hero' }, h('div', { class: 'say' }, h('h1', {}, T.heroT), h('p', {}, T.heroP), form, h('p', { class: 'hint' }, T.searchHint)), fan),
+      h('section', { class: 'hero' }, h('div', { class: 'say' }, h('h1', {}, T.heroT), h('p', {}, T.heroP), form, h('p', { class: 'hint' }, T.searchHint), h('button', { type: 'button', class: 'plain', onclick: codeDialog }, T.have)), fan),
       h('section', { class: 'sheet' }, h('div', { class: 'head' }, h('div', {}, h('h2', {}, T.ideasT), h('p', {}, T.ideasP)), tabs), row),
       h('section', { class: 'steps' }, h('h2', {}, T.stepsT), h('ol', {}, T.steps.map(([a, b]) => h('li', {}, h('h3', {}, a), h('p', {}, b)))))), footer());
   }
@@ -392,8 +528,9 @@
     const tiles = mine.items.map((i) => tile(i)), total = h('p', { class: 'total' });
     fillTotal(total, mine.items.slice(), tiles);
     $app.replaceChildren(header('mine'), h('main', {},
-      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.mine), total), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => show('search') }, T.add), h('button', { type: 'button', class: 'main', onclick: shareDialog }, T.share))),
+      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.mine), total, h('p', { class: 'sync', role: 'status' })), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => show('search') }, T.add), h('button', { type: 'button', onclick: deviceDialog }, T.devices), h('button', { type: 'button', class: 'main', onclick: shareDialog }, T.share))),
       h('div', { class: 'binder' }, h('ul', { class: 'grid' }, tiles))), footer());
+    setStatus(status);
   }
 
   function searchScreen() {
@@ -437,8 +574,15 @@
     if (lastSearch.text || lastSearch.set) getSets().catch(() => {}).then(run); else input.focus();
   }
 
-  function sharedScreen(list) {
-    const shared = { bought: store.get('bought', {}) }, n = list.items.length;
+  function sharedScreen(list, live) {
+    const shared = { bought: live ? {} : store.get('bought', {}), live: !!live }, n = list.items.length;
+    const own = live && link().id === live;
+    const fill = (keys) => { shared.bought = Object.fromEntries(keys.map((k) => [k, 1])); shared.count(); $app.querySelectorAll('.check input').forEach((b) => { b.checked = !!shared.bought[b.value]; b.closest('.tile').classList.toggle('bought', b.checked); }); };
+    shared.hide = own; shared.save = async (k, on) => {
+      if (!live) { store.set('bought', shared.bought); return true; }
+      try { const r = await call('POST', `/api/list/${live}/bought`, null, { item: k, on }); if (r.status !== 200) throw 0; fill(r.body.bought); return true; } catch { toast(T.failTick); return false; }
+    };
+    if (live && !own) shared.bought = Object.fromEntries(list.bought.map((k) => [k, 1]));
     const bar = h('div', { class: 'progress' }, h('span', { class: 'fill' }), h('span', { class: 'txt' }));
     shared.count = () => { const b = list.items.filter((i) => shared.bought[i.id + '|' + i.version]).length; bar.querySelector('.fill').style.width = b / n * 100 + '%'; bar.querySelector('.txt').textContent = `${b} / ${n} ${T.progress}`; };
     const tiles = list.items.map((i) => tile(i, shared)), total = h('p', { class: 'total' });
@@ -446,7 +590,7 @@
     document.title = T.sharedT(list.name.trim());
     const guide = h('div', { class: 'guide' }, h('div', { class: 'sample', 'aria-hidden': 'true' }, h('i', {}), h('b', {}), h('b', {}), h('span', {}, '199/165'), h('em', {}, T.where)), h('div', {}, h('h2', {}, T.howT), h('ul', {}, T.how.map((x) => h('li', {}, x)))));
     $app.replaceChildren(header(''), h('main', {},
-      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.sharedT(list.name.trim())), h('p', { class: 'lead' }, T.sharedIntro), total), bar),
+      h('div', { class: 'top' }, h('div', {}, h('h1', {}, T.sharedT(list.name.trim())), h('p', { class: 'lead' }, T.sharedIntro), total), own ? h('div', { class: 'secret' }, h('p', {}, T.surprise), h('button', { type: 'button', onclick: (e) => { shared.hide = false; e.currentTarget.parentElement.replaceWith(bar); $app.querySelectorAll('.check').forEach((c) => { c.hidden = false; }); fill(list.bought); } }, T.spoil)) : bar),
       h('div', { class: 'binder' }, h('ul', { class: 'grid' }, tiles)), guide,
       h('div', { class: 'more' }, h('button', { type: 'button', onclick: () => {
         list.items.forEach((i) => { if (!mine.items.some((m) => m.id === i.id && m.version === i.version)) mine.items.push(structuredClone(i)); });
@@ -454,18 +598,39 @@
       } }, T.copyList), h('a', { class: 'btn', href: '#' }, T.own))), footer());
   }
 
+  let drawn = 0;
   async function render() {
     document.documentElement.lang = lang;
     document.title = APP_NAME;
     refreshMarks = () => {};
+    const live = location.hash.match(/^#l=([0-9A-Z]{12})/), my = ++drawn;
+    if (live) {
+      $app.replaceChildren(header(''), h('main', {}, h('p', { class: 'lead' }, T.wait)), footer());
+      let r; try { r = await call('GET', '/api/list/' + live[1]); } catch { r = null; }
+      if (my !== drawn) return;
+      if (r?.status === 200) sharedScreen({ ...Lib.cleanList(r.body), bought: r.body.bought }, live[1]);
+      else $app.replaceChildren(header(''), h('main', {}, h('div', { class: 'empty' }, h('h1', {}, r?.status === 404 ? T.gone : T.offline), h('div', { class: 'row' }, r?.status === 404 ? null : h('button', { type: 'button', class: 'main', onclick: render }, T.retry), h('a', { class: 'btn', href: '#' }, T.own)))), footer());
+      return;
+    }
     const m = location.hash.match(/^#w=([^&]*)/);
     if (m) {
       try { const l = await Lib.decodeList(m[1]); if (!l.items.length) throw 0; sharedScreen(l); }
       catch { $app.replaceChildren(header(), h('main', {}, h('div', { class: 'empty' }, h('h1', {}, T.badLink), h('a', { class: 'btn', href: '#' }, T.own))), footer()); }
     } else if (view === 'search') searchScreen(); else mineScreen();
   }
-  addEventListener('hashchange', () => { view = wanted || 'mine'; wanted = ''; document.querySelector('dialog[open]')?.close(); render(); scrollTo(0, 0); });
+  addEventListener('hashchange', () => { if (arrive()) return; view = wanted || 'mine'; wanted = ''; document.querySelector('dialog[open]')?.close(); render(); scrollTo(0, 0); });
   addEventListener('storage', (e) => { if (e.key === 'chaselist.list') { mine = Lib.cleanList(store.get('list', mine)); if (!location.hash && view === 'mine' && !document.querySelector('dialog[open]')) render(); } });
-  render();
+  // #k= brings a list from another device, #m= brings it from the old address; neither stays in the address bar
+  function arrive() {
+    const k = location.hash.match(/^#k=([^&]+)/), m = location.hash.match(/^#m=([^&]+)/);
+    if (!k && !m) return false;
+    history.replaceState(null, '', baseUrl()); view = 'mine'; render();
+    if (k) { const key = Lib.readKey(k[1]); key ? askToUse(key) : toast(T.badCode); }
+    else Lib.decodeList(m[1]).then((l) => { mine = Lib.merge(EMPTY, mine, l); saveMine(); render(); toast(T.moved); }).catch(() => {});
+    return true;
+  }
+  if (!arrive()) render();
+  if (link().rev) pull(); else later(0);
+  navigator.storage?.persist?.().catch?.(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

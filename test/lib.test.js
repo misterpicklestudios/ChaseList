@@ -43,3 +43,15 @@ test('broken or nasty links are refused or cleaned', async () => {
   await a.rejects(L.decodeList('nope')); await a.rejects(L.decodeList('<script>'));
   a.deepEqual(L.cleanList({ items: [{ id: '../../x' }, { id: 'a-1"><img>' }, null, { id: 'a-1', version: 'X Y', pc: { amount: -4 } }] }).items, [{ id: 'a-1', version: '', note: '' }]);
 });
+test('codes and ids', async () => {
+  const k = L.newKey(); a.equal(k.length, 20); a.equal(L.readKey(L.showKey(k).toLowerCase()), k); a.equal(L.readKey('abc'), null);
+  const id = await L.publicId(k); a.match(id, /^[0-9A-Z]{12}$/); a.equal(id, await L.publicId(k)); a.notEqual(id, await L.publicId(L.newKey()));
+});
+test('two devices change the same list', () => {
+  const i = (id, note = '') => ({ id, version: '', note }), l = (name, ...items) => ({ name, items });
+  const base = l('A', i('a-1'), i('a-2'), i('a-3'));
+  const m = L.merge(base, l('A', i('a-1', 'mine'), i('a-3'), i('a-4')), l('B', i('a-1'), i('a-2'), i('a-5')));
+  a.equal(m.name, 'B'); a.deepEqual(m.items.map((x) => x.id + x.note), ['a-1mine', 'a-5', 'a-4']);
+  a.deepEqual(L.merge(base, base, base), base);
+  a.deepEqual(L.merge(l(''), l('', i('a-1')), l('Z', i('a-2'))).items.map((x) => x.id), ['a-2', 'a-1']);
+});

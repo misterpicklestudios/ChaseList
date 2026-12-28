@@ -13,7 +13,7 @@ self.addEventListener('fetch', (e) => {
       if (res.ok) { c.put(url.href, res.clone()); c.keys().then((k) => k.length > 400 && c.delete(k[0])); }
       return res;
     }));
-  } else if (url.origin === location.origin) {
+  } else if (url.origin === location.origin && !url.pathname.startsWith('/api/')) {
     e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(SHELL).then((c) => c.put(e.request, copy)); }
       return res;

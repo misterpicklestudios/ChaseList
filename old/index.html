@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chaselist has moved</title><meta name="referrer" content="no-referrer">
+<style>body{font:1.2rem/1.5 system-ui,sans-serif;background:#1d2b60;color:#fff;display:grid;place-items:center;min-height:90vh;margin:0;padding:1rem;text-align:center}a{color:#ffd92e}</style></head>
+<body><p>Chaselist has moved. <a id="go" href="NEW_ADDRESS/">Go to the new address</a></p>
+<script src="lib.js"></script><script>
+// The list lives in this browser under the old address, so it travels along once, inside the link
+(async () => {
+  const to = 'NEW_ADDRESS/'; let hash = location.hash;
+  try {
+    const list = JSON.parse(localStorage.getItem('chaselist.list') || 'null'), lang = JSON.parse(localStorage.getItem('chaselist.lang') || 'null');
+    if (!hash && list?.items?.length && !localStorage.getItem('chaselist.moved')) { hash = '#m=' + await Lib.encodeList(list) + (lang === 'nl' ? '&l=nl' : ''); localStorage.setItem('chaselist.moved', '1'); }
+  } catch { /* then without the list */ }
+  document.getElementById('go').href = to + hash; location.replace(to + hash);
+})();
+</script></body></html>

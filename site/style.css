@@ -94,3 +94,8 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: .1rem 1rem; } dt { col
 }
 @media (prefers-reduced-motion: no-preference) { #toast { transition: transform .2s, visibility .2s; } .pickle .blink { animation: blink 4.6s infinite; } @keyframes blink { 0%, 93%, 98.5%, 100% { opacity: 0; } 94%, 97.5% { opacity: 1; } } .up .sticker { animation: slap .3s .45s backwards cubic-bezier(.3, 1.5, .5, 1); } @keyframes slap { from { scale: 1.8; opacity: 0; } } }
 @media (prefers-reduced-motion: reduce) { .front, .back, .tilt, .fan .flip { transition: none; } }
+
+.sync { display: inline-flex; align-items: center; gap: .5rem; font-size: .98rem; color: var(--dim); margin-top: .3rem; min-height: 1.5rem; } .sync:not(:empty)::before { content: ''; width: .7rem; height: .7rem; border-radius: 50%; background: var(--t2); } .sync[data-s=ok]::before { background: var(--t3); }
+.plain { background: none; border: 0; padding: 0; min-height: 2.5rem; text-decoration: underline; color: inherit; justify-self: start; } .plain:hover { background: none; } .hero .plain { color: var(--chalk); } .sharebox .plain { color: #a32318; }
+.qr { width: min(100%, 15rem); background: #fff; border: 2px solid var(--line); border-radius: 10px; } .code { font: 600 1.25rem/1.4 Barlow, sans-serif; letter-spacing: .03em; margin: .2rem 0 .6rem; overflow-wrap: anywhere; user-select: all; } .sharebox .row > input { flex: 1; min-width: 10rem; }
+.secret { max-width: 24rem; display: grid; gap: .6rem; justify-items: start; } [hidden] { display: none !important; }

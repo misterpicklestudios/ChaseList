@@ -134,6 +134,34 @@
     return cleanList({ name, items: rows.map((r) => Array.isArray(r) && { id: r[0], version: r[1], note: r[2], pc: r[3] ? { amount: r[3], currency: r[4], date: r[5] } : null }) });
   }
 
-  const Lib = { setIdOf, isReal, bare, parseQuery, versions, prices, cleanList, encodeList, decodeList };
+  // ---- lists online ----
+  // The code opens and changes a list. The id in the share link is made from it, but does not lead back to it.
+  const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => ABC[b & 31]).join('');
+  const readKey = (text) => { const k = String(text).toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1'); return k.length === 20 && [...k].every((c) => ABC.includes(c)) ? k : null; };
+  const showKey = (k) => k.match(/.{5}/g).join('-');
+  async function publicId(key) {
+    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('chaselist:' + key)));
+    return Array.from(d.slice(0, 12), (b) => ABC[b & 31]).join('');
+  }
+  const itemKey = (i) => i.id + '|' + i.version;
+  const same = (a, b) => JSON.stringify(cleanItem(a)) === JSON.stringify(cleanItem(b));
+  const sameList = (a, b) => JSON.stringify(cleanList(a)) === JSON.stringify(cleanList(b));
+  // Two devices changed the same list: keep what each of them added, changed and removed since `base`
+  function merge(base, local, remote) {
+    const map = (l) => new Map(l.items.map((i) => [itemKey(i), i]));
+    const b = map(base), l = map(local), r = map(remote), items = [];
+    for (const [k, i] of r) {
+      if (!l.has(k)) { if (!b.has(k) || !same(b.get(k), i)) items.push(i); }
+      else items.push(b.has(k) && same(l.get(k), b.get(k)) ? i : l.get(k));
+    }
+    for (const [k, i] of l) if (!r.has(k) && (!b.has(k) || !same(i, b.get(k)))) items.push(i);
+    return cleanList({ name: local.name && local.name !== base.name ? local.name : remote.name, items });
+  }
+  // Only what the site needs from a card
+  const trimCard = (c) => ({ id: c.id, name: c.name, localId: c.localId, image: c.image, rarity: c.rarity, set: { name: c.set?.name, total: c.set?.cardCount?.official }, variants: c.variants, pricing: c.pricing,
+    variants_detailed: (c.variants_detailed || []).map(({ type, subtype, size, stamp, pricing }) => ({ type, subtype, size, stamp, pricing })) });
+
+  const Lib = { setIdOf, isReal, bare, parseQuery, versions, prices, cleanList, encodeList, decodeList, newKey, readKey, showKey, publicId, itemKey, sameList, merge, trimCard };
   if (typeof module !== 'undefined') module.exports = Lib; else root.Lib = Lib;
 })(globalThis);
