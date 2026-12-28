@@ -6,7 +6,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "assets": { "directory": "../site" },
-  "services": [{ "binding": "LOGIN", "service": "clever-hour" }],
+  "vars": { "LOGIN_URL": "https://clever-hour.misterpicklestudios.workers.dev/v1/login/google/who" },
   "d1_databases": [{ "binding": "DB", "database_name": "binderful", "database_id": "local", "migrations_dir": "migrations" }],
   "durable_objects": { "bindings": [{ "name": "BINDER", "class_name": "Binder" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Binder"] }],

@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { ls } = Store, $app = document.getElementById('app'), CHASE = 'https://chaselist.misterpicklestudios.workers.dev/', LEVELS = ['set', 'master', 'grand'];
+  const { ls } = Store, $app = document.getElementById('app'), CHASE = 'https://chaselist.misterpicklesstudios.workers.dev/', LEVELS = ['set', 'master', 'grand'];
   let lang = ls.get('lang', (navigator.language || '').startsWith('nl') ? 'nl' : 'en'); if (!TEXT[lang]) lang = 'en';
   let T = TEXT[lang], sets = [], byId = new Map(), rate = null, screen = null;
   document.documentElement.lang = lang;

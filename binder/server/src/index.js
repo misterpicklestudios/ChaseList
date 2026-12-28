@@ -71,7 +71,7 @@ const box = (env, account) => env.BINDER.get(env.BINDER.idFromName(account));
 let ready = { t: 0, v: false };
 async function googleReady(env) {
   if (Date.now() - ready.t > (ready.v ? 36e5 : 6e4)) {
-    const v = await env.LOGIN.fetch('https://login/v1/login/google/who', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"app":"binderful"}' }).then((r) => r.status === 422, () => false);
+    const v = await fetch(env.LOGIN_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"app":"binderful"}' }).then((r) => r.status === 422, () => false);
     ready = { t: Date.now(), v };
   }
   return ready.v;
@@ -117,7 +117,7 @@ async function api(request, env, url) {
   if (!body || typeof body !== 'object') throw new Refused(400, 'bad-request');
 
   if (path === 'POST /api/login/google') {
-    const r = await env.LOGIN.fetch('https://login/v1/login/google/who', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: body.ticket, verifier: body.verifier, app: 'binderful' }) });
+    const r = await fetch(env.LOGIN_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: body.ticket, verifier: body.verifier, app: 'binderful' }) });
     const { subject } = r.ok ? await r.json() : {};
     if (!/^[0-9a-f]{64}$/.test(subject || '')) throw new Refused(422, 'bad-ticket');
     let account = (await env.DB.prepare('SELECT account FROM logins WHERE subject = ?').bind(subject).first())?.account;

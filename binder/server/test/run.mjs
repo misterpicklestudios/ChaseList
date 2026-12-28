@@ -16,6 +16,7 @@ export async function start(port = 8791) {
   };
   const all = Array.from({ length: 95 }, (_, i) => card(i + 1)), sets = [['sv03.5', '151', 95, 80], ['sv08', 'Surging Sparks', 95, 80], ['A1', 'Genetic Apex', 9, 9]];
   const dex = createServer((q, s) => {
+    if (q.url === '/who') { let b = ''; q.on('data', (d) => { b += d; }).on('end', () => { const { ticket, verifier, app } = JSON.parse(b), ok = verifier === 'v' && app === 'binderful' && /^[0-9a-f]$/.test(ticket || ''); s.writeHead(ok ? 200 : 422, { 'content-type': 'application/json' }); s.end(ok ? JSON.stringify({ subject: ticket.repeat(64) }) : '{}'); }); return; }
     const p = decodeURIComponent(q.url.slice(1)); hits[p] = (hits[p] || 0) + 1;
     let r = null; const m = p.match(/^cards\/(.*)-(\d+)$/);
     if (p === 'series') r = [{ id: 'sv', name: 'Scarlet & Violet' }, { id: 'tcgp', name: 'Pocket' }];
@@ -26,7 +27,7 @@ export async function start(port = 8791) {
   });
   await new Promise((r) => dex.listen(0, '127.0.0.1', r));
   execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB', '--local', '--persist-to', dir], { env, stdio: 'pipe' });
-  const server = spawn('npx', ['wrangler', 'dev', '-c', 'wrangler.json', '-c', 'test/login/wrangler.json', '--port', String(port), '--persist-to', dir, '--var', `DEX:http://127.0.0.1:${dex.address().port}`], { env, stdio: 'pipe', detached: true });
+  const server = spawn('npx', ['wrangler', 'dev', '--port', String(port), '--persist-to', dir, '--var', `DEX:http://127.0.0.1:${dex.address().port}`, '--var', `LOGIN_URL:http://127.0.0.1:${dex.address().port}/who`], { env, stdio: 'pipe', detached: true });
   let log = ''; server.stdout.on('data', (d) => { log += d; }); server.stderr.on('data', (d) => { log += d; });
   const base = `http://localhost:${port}`, stop = () => { try { process.kill(-server.pid); } catch { /* stopped */ } dex.close(); };
   for (let i = 0; ; i++) { if (await fetch(base + '/api/health').then((r) => r.ok, () => false)) break; if (i > 80) { stop(); throw new Error('no start\n' + log); } await new Promise((r) => setTimeout(r, 500)); }
