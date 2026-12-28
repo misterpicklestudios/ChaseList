@@ -64,7 +64,7 @@
   // Japanese sets wear their own booster pack and box as a logo. Only fetched when you can see them
   const near = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { near.unobserve(e.target); e.target.fetchNow(); } }), { rootMargin: '400px' });
   function SEAL(s, other) {
-    const e = h('span', { class: 'sealed', role: 'img', 'aria-label': s.name }), pic = (src, cls) => src && h('img', { src, alt: '', class: cls, draggable: 'false' });
+    const e = h('span', { class: 'sealed', role: 'img', 'aria-label': s.name }), pic = (src, cls) => src && h('img', { src, alt: '', class: cls, draggable: 'false', onload: (x) => x.target.classList.toggle('wide', x.target.naturalWidth > x.target.naturalHeight * 0.7) });
     const fill = (g) => { if (g) { put(e, pic(g.logo, 'mark'), pic(g.pack, 'pack'), pic(g.box, 'box')); e.classList.toggle('shown', !g.logo); } else if (other) e.replaceWith(...[].concat(other())); };
     if (Photos.packs.has(s.id) && Photos.packs.get(s.id)) fill(Photos.packs.get(s.id)); else { e.fetchNow = () => Photos.sealed(s.id).then(fill); near.observe(e); } return e;
   }

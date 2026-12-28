@@ -16,7 +16,7 @@ jobs:
       - run: npm install --no-audit --no-fund && node build.mjs ../../pictures cards.bin && node build.mjs ../../pictures cards-ja.bin ja
         working-directory: binder/scan
       # Which photo shows the pack and the box of a Japanese set. The card list goes on without it
-      - run: gh release download scanner -p packs.json -D old || true; node binder/photos/packs.mjs packs.json old/packs.json
+      - run: gh release download scanner -p packs.json -p old.json -D old || true; node binder/photos/packs.mjs packs.json old/packs.json; node binder/photos/old.mjs old.json old/old.json
         continue-on-error: true
         env: { GH_TOKEN: '${{ github.token }}' }
       # Photos for cards that TCGdex has none of: two open databases say which print shows the same drawing
@@ -25,6 +25,6 @@ jobs:
           node binder/photos/prep.mjs data && python3 binder/photos/make.py data photos.json packs.json
       - run: |
           gh release view scanner >/dev/null 2>&1 || gh release create scanner --title "Card list for the scanner" --notes "Made by a robot every week. Small numbers to recognise cards by, no pictures." --latest=false
-          gh release upload scanner binder/scan/cards.bin binder/scan/cards-ja.bin photos.json $(ls packs.json 2>/dev/null) --clobber
+          gh release upload scanner binder/scan/cards.bin binder/scan/cards-ja.bin photos.json $(ls packs.json old.json 2>/dev/null) --clobber
           gh workflow run site.yml
         env: { GH_TOKEN: '${{ github.token }}' }
