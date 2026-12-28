@@ -1,0 +1,1 @@
+{ "name": "binderful-scan", "private": true, "license": "UNLICENSED", "dependencies": { "sharp": "^0.34.0" } }
