@@ -41,11 +41,19 @@
     el.onload = () => { if (o.miss === `${el.naturalWidth}x${el.naturalHeight}`) { tell(o.set, false); return next(); } tell(o.set, true); el.onload = el.onerror = null; known.set(key, o); done?.(o); if (big) { const h = new Image(); h.onload = () => { el.src = h.src; }; h.src = o.b; } };
     next(); return el;
   }
+  // The booster pack and the booster box of a Japanese set, or else its logo. Told apart by shape: a pack is narrow, a box is about square, the back of a card means nothing there
+  const packs = new Map(), size = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok({ src, w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => ok(null); i.src = src; });
+  async function sealed(id) {
+    if (packs.has(id)) return packs.get(id); const to = `${JA.bare(id).toLowerCase().replace(/-/g, '')}_ja`, at = (x, s) => `https://images.scrydex.com/pokemon/${to}-${x}/${s}`, real = (i) => i && `${i.w}x${i.h}` !== '244x342' && `${i.w}x${i.h}` !== '245x341' && `${i.w}x${i.h}` !== '273x140';
+    let got = null; if (!dead(to + '-s')) { const two = (await Promise.all([size(at('s1', 'small')), size(at('s2', 'small'))])).filter(real), slim = two.sort((a, b) => a.w / a.h - b.w / b.h)[0], pack = two[1] || slim && slim.w / slim.h < 0.58 ? slim : null, box = two[1] || (pack ? null : slim); if (pack || box) got = { pack: pack?.src, box: box?.src }; else for (let i = 0; i < 3; i++) tell(to + '-s', false); }
+    if (!got && !dead(to + '-l')) { const l = await size(at('logo', 'logo')); if (real(l) && l.w / l.h > 1) got = { logo: l.src }; else for (let i = 0; i < 3; i++) tell(to + '-l', false); }
+    packs.set(id, got); return got;
+  }
   // Logo of an English set that has none; the finest card of a Japanese set for its cover
   const logo = (id) => { if (!d || JA.is(id)) return ''; const s = d.en[id] || (own.has(id) ? id : ''); return !s ? '' : scry.has(s) ? `https://images.scrydex.com/pokemon/${s}-logo/logo` : `https://images.pokemontcg.io/${s}/logo.png`; };
   const cover = (id) => { const s = JA.bare(id), l = d && JA.is(id) && (d.cover[s] || '001'); return l ? `${id}-${l}` : ''; };
   // Some old Japanese lists have garbled names; the English print knows better
   const name = (id, now) => (d && JA.is(id) && d.names[JA.bare(id)]) || now;
-  const Photos = { ready: Promise.resolve(), load, use, of, at, options, show, logo, cover, name };
+  const Photos = { ready: Promise.resolve(), load, use, of, at, options, show, sealed, packs, logo, cover, name };
   if (typeof module !== 'undefined') module.exports = Photos; else root.Photos = Photos;
 })(globalThis);

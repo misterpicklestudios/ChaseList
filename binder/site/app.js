@@ -61,8 +61,16 @@
   // ---- shelf ----
   const LOGO = (s) => { const urls = [art(s.logo), Photos.logo(s.id)].filter(Boolean), e = h('span', { class: 'logo' }, urls.length ? h('img', { src: urls.shift(), alt: s.name, loading: 'lazy', onerror: (x) => { if (urls.length) x.target.src = urls.shift(); else e.replaceChildren(s.name); } }) : s.name); return e; };
   // Japanese sets have no logo: their finest card looks out of the cover
-  const FRONT = (s) => { const id = Photos.cover(s.id); if (!id) return LOGO(s); const box = h('span', { class: 'front' }), low = h('span', { class: 'logo low' }, s.name); box.append(picture(id, '', false, (o) => { if (o) box.firstChild.classList.add('ok'); else { box.remove(); low.className = 'logo'; } })); return [box, low]; };
-  const TILE = (s) => { const id = Photos.cover(s.id), e = h('span', { class: 'tilepic' + (id ? ' art' : '') }); e.append(id ? picture(id, '', false, (o) => { if (o) e.firstChild.classList.add('ok'); else { e.className = 'tilepic'; e.replaceChildren(LOGO(s)); } }) : LOGO(s)); return e; };
+  // Japanese sets wear their own booster pack and box as a logo. Only fetched when you can see them
+  const near = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { near.unobserve(e.target); e.target.fetchNow(); } }), { rootMargin: '400px' });
+  function SEAL(s, other) {
+    const e = h('span', { class: 'sealed', role: 'img', 'aria-label': s.name }), pic = (src, cls) => src && h('img', { src, alt: '', class: cls, draggable: 'false' });
+    const fill = (g) => { if (g) put(e, pic(g.logo, 'mark'), pic(g.box, 'box'), pic(g.pack, 'pack')); else if (other) e.replaceWith(...[].concat(other())); };
+    if (Photos.packs.has(s.id) && Photos.packs.get(s.id)) fill(Photos.packs.get(s.id)); else { e.fetchNow = () => Photos.sealed(s.id).then(fill); near.observe(e); } return e;
+  }
+  const FRONT = (s) => (JA.is(s.id) ? SEAL(s, () => CARD(s)) : LOGO(s)), TILE = (s) => (JA.is(s.id) ? h('span', { class: 'tilepic' }, SEAL(s, () => CROP(s))) : h('span', { class: 'tilepic' }, LOGO(s)));
+  const CARD = (s) => { const id = Photos.cover(s.id); if (!id) return LOGO(s); const box = h('span', { class: 'front' }), low = h('span', { class: 'logo low' }, s.name); box.append(picture(id, '', false, (o) => { if (o) box.firstChild.classList.add('ok'); else { box.remove(); low.className = 'logo'; } })); return [box, low]; };
+  const CROP = (s) => { const id = Photos.cover(s.id), e = h('span', { class: 'crop' + (id ? ' art' : '') }); e.append(id ? picture(id, '', false, (o) => { if (o) e.firstChild.classList.add('ok'); else { e.className = 'crop'; e.replaceChildren(LOGO(s)); } }) : LOGO(s)); return e; };
   const hue = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
   const bars = (id) => { const l = LEVELS.includes(Store.get('b:' + id)) ? Store.get('b:' + id) : 'set'; return h('span', { class: 'bar ' + l, 'data-l': l }, h('em', {}, T[l + 'S']), h('b', {}, ''), h('i', {}, h('u'))); };
   function setBars(b, cards) { const r = Core.progress(cards, b.dataset.l, have, cur(), rate), p = Core.percent(r); b.querySelector('u').style.width = p + '%'; b.querySelector('b').textContent = `${r.got}/${r.total}`; b.classList.toggle('full', p === 100); }
@@ -186,7 +194,7 @@
     ls.set('last', id); let level = Store.get('b:' + id) || 'set', view = ls.get('view', 'book'), order = ls.get('order', 'side'), only = 'all', page = ls.get('page:' + id, 0), cards = null, pk = [], done = {};
     if (!LEVELS.includes(level)) level = 'set';
     const box = h('div', { class: 'stage' }, h('div', { class: 'wait' }, h('span', { class: 'shuffle' }, h('i'), h('i'), h('i')), h('p', {}, T.loading))), stat = h('div', { class: 'stats' }), tabs = h('div', { class: 'levels', role: 'tablist' }), hint = h('p', { class: 'hint' }), tools = h('div', { class: 'tools' });
-    frame('shelf', 'inset', h('div', { class: 'sethead', style: `--h:${hue(id)}` }, h('a', { class: 'btn round', href: '#/', 'aria-label': T.back }, '‹'), JA.is(id) ? null : LOGO(s), h('h1', { class: JA.is(id) ? '' : 'hide' }, s.name), JA.is(id) && h('span', { class: 'jp plain' }, `${JA.bare(id)} · ${T.langJa}`), stat), tabs, hint, tools, box);
+    frame('shelf', 'inset', h('div', { class: 'sethead', style: `--h:${hue(id)}` }, h('a', { class: 'btn round', href: '#/', 'aria-label': T.back }, '‹'), JA.is(id) ? SEAL(s, () => []) : LOGO(s), h('h1', { class: JA.is(id) ? '' : 'hide' }, s.name), JA.is(id) && h('span', { class: 'jp plain' }, `${JA.bare(id)} · ${T.langJa}`), stat), tabs, hint, tools, box);
     const my = (screen = {});
     try { const got = await setCards(id, (a, b) => { const p = box.querySelector('p'); if (p) p.textContent = T.gettingN(a, b); }, () => { if (screen === my) setCards(id).then((x) => { cards = x.cards; draw(); }); }); if (screen !== my) return; cards = got.cards; }
     catch { if (screen === my) box.replaceChildren(h('div', { class: 'wait' }, h('p', {}, navigator.onLine ? T.failed : T.offline), h('button', { type: 'button', class: 'main', onclick: route }, T.again))); return; }
@@ -221,7 +229,7 @@
     }
 
     // The book: an open binder with two pages on a wide screen, one page on a phone
-    const pageEl = (n) => { const e = h('div', { class: 'page', 'data-n': n }); if (n < 0) { e.classList.add('inside'); e.append(LOGO(s), h('p', {}, T[level]), h('small', {}, T.by)); } else if (n >= pages()) e.classList.add('inside', 'end'); else for (let i = n * perPage(); i < (n + 1) * perPage(); i++) e.append(pk[i] ? pocketEl(pk[i], act) : h('span', { class: 'pocket none' })); return e; };
+    const pageEl = (n) => { const e = h('div', { class: 'page', 'data-n': n }); if (n < 0) { e.classList.add('inside'); e.append(...[JA.is(id) ? SEAL(s, () => LOGO(s)) : LOGO(s), JA.is(id) && h('b', { class: 'inname' }, s.name)].filter(Boolean), h('p', {}, T[level]), h('small', {}, T.by)); } else if (n >= pages()) e.classList.add('inside', 'end'); else for (let i = n * perPage(); i < (n + 1) * perPage(); i++) e.append(pk[i] ? pocketEl(pk[i], act) : h('span', { class: 'pocket none' })); return e; };
     let book = null, turning = false;
     const spread = () => (wide() ? [2 * Math.ceil(page / 2) - 1, 2 * Math.ceil(page / 2)] : [page]);
     function turn(to) {
