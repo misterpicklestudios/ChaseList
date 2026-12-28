@@ -20,3 +20,4 @@ test('sets and ids', () => {
   assert.ok(s.some((x) => x.id === 'ja.DP2' && x.serie === 'Japanese: Diamond & Pearl' && x.official === 123)); assert.deepEqual(s.filter((x) => !/^ja\.(DP|Pt|XY)/.test(x.id)).map((x) => [x.id, x.name, x.serie]), [['ja.neo1', 'Gold, Silver, to a New World', 'Japanese: Neo, VS and web'], ['ja.SV2a', 'Pokémon Card 151', 'Japanese: Scarlet & Violet'], ['ja.M9', '新', 'Japanese: New']]);
   assert.equal(JA.url('ja.SV2a-025', 'cards'), 'https://api.tcgdex.net/v2/ja/cards/SV2a-025'); assert.equal(JA.url('neo1', 'sets'), 'https://api.tcgdex.net/v2/en/sets/neo1');
 });
+test('Japanese sets under the name the photo source gives them', () => { const { code } = require('../site/photos.js'); assert.deepEqual(['S12a', 'S-P', 'SM-P', 'SV2a', 'E1', 'PMCG5', 'BW1a', 'BW1b', 'XY8b', 'neo1', 'SVLS'].map(code), ['swsh12a', 'swshp', 'smp', 'sv2a', 'ecard1', 'gym1', 'bw1b', 'bw1w', 'xy8r', 'neo1', 'svls'].map((x) => x + '_ja')); });
