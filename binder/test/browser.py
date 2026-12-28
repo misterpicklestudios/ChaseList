@@ -10,7 +10,10 @@ def img(route):
     if 'logo' in u: s = f'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="90" viewBox="0 0 240 90"><text x="120" y="62" font-size="{54 if "03.5" in u else 30}" font-family="Arial" font-weight="900" text-anchor="middle" fill="#fff">{LOGO[u.split("/")[-2]]}</text></svg>'
     else: s = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 337"><rect width="245" height="337" rx="11" fill="#e8d15a"/><rect x="9" y="9" width="227" height="319" rx="5" fill="hsl({hue} 55% 60%)"/><rect x="20" y="42" width="205" height="128" fill="hsl({(hue+40)%360} 70% 82%)"/><circle cx="{80 + n * 13 % 90}" cy="{100 + n % 3 * 8}" r="{30 + n % 5 * 5}" fill="hsl({(hue+180)%360} 55% 50%)"/><rect x="20" y="190" width="190" height="9" fill="#0005"/><rect x="20" y="210" width="150" height="9" fill="#0005"/><rect x="20" y="230" width="170" height="9" fill="#0005"/></svg>'
     route.fulfill(content_type='image/svg+xml', headers={'access-control-allow-origin': '*'}, body=s)
-def other(route): route.fulfill(content_type='image/svg+xml', headers={'access-control-allow-origin': '*'}, body='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 342"><rect width="245" height="342" rx="11" fill="#8fb7d8"/><rect x="18" y="40" width="209" height="130" fill="#fff8"/></svg>')
+def other(route):
+    # Scrydex answers with the back of a card when it has no picture: here for every Japanese card except those of Wild Blaze
+    w = 244 if '_ja-' in route.request.url and 'xy2_ja' not in route.request.url else 245
+    route.fulfill(content_type='image/svg+xml', headers={'access-control-allow-origin': '*'}, body=f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="342" viewBox="0 0 245 342"><rect width="245" height="342" rx="11" fill="#8fb7d8"/><rect x="18" y="40" width="209" height="130" fill="#fff8"/></svg>')
 def watch(ctx, name, errs):
     ctx.route('https://assets.tcgdex.net/**', img); ctx.route(re.compile('https://images.(pokemontcg.io|scrydex.com)/'), other); ctx.route('https://api.frankfurter.dev/**', lambda r: r.fulfill(json={'rates': {'USD': 1.1}}, headers={'access-control-allow-origin': '*'}))
     def api(r):
@@ -63,6 +66,8 @@ try:
         nxt.click(); pc.wait_for_timeout(150); pc.set_viewport_size(dict(width=700, height=900)); pc.wait_for_timeout(1000); was = at(); pc.locator('.pager button').last.click(); pc.wait_for_timeout(1100); assert at() != was, 'frozen after resizing'; pc.set_viewport_size(dict(width=1440, height=900)); pc.wait_for_timeout(300)
         have = pc.evaluate("Store.all('c:').length"); q = pc.locator('.pocket.out').first.bounding_box(); y = q['y'] + 60; pc.mouse.move(q['x'] + 8, y); pc.mouse.down(); pc.mouse.move(q['x'] + q['width'] - 8, y, steps=5); pc.mouse.up(); pc.wait_for_timeout(1000); assert pc.evaluate("Store.all('c:').length") == have, 'dragging ticked a card'
         pc.locator('.pocket.out').first.click(button='right'); expect(pc.locator('dialog[open]')).to_have_count(1); pc.wait_for_timeout(700); expect(pc.locator('dialog[open]')).to_have_count(1); pc.keyboard.press('Escape'); expect(pc.locator('dialog')).to_have_count(0)
+        # photos that were seen before are there at once after turning a page
+        pc.get_by_role('tab').first.click(); pc.wait_for_timeout(600); pc.get_by_role('tab').nth(1).click(); assert pc.evaluate("[...document.querySelectorAll('.page .face img')].length > 5"); pc.get_by_role('tab').first.click(); assert pc.evaluate("new Promise((r) => requestAnimationFrame(() => r([...document.querySelectorAll('.page .face img')].every((i) => i.classList.contains('ok')))))"), 'photos blink'
         # what goes to Chaselist can be read there
         pc.locator('.more summary').click(); cp.route('https://chaselist.**', lambda r: r.fulfill(body='ok'))
         with cp.expect_page() as pop: pc.get_by_role('button', name='Send missing to Chaselist').click()
@@ -74,7 +79,7 @@ try:
         pc.get_by_placeholder('Name, for').fill('mew  151'); expect(pc.locator('.cell > b')).to_have_text(['Mew ex', 'Mewtwo ex']); cp.unroute('https://api.tcgdex.net/v2/en/cards?**')
         # Japanese: own sets, own versions, and on to the wishlist
         cp.route('https://api.tcgdex.net/v2/ja/cards?**', lambda r: r.fulfill(json=[dict(id='SV2a-005', name='リザードンex', localId='005'), dict(id='S8b-005', name='リザードンV', localId='005'), dict(id='CS1a-005', name='リザードンex', localId='005')], headers={'access-control-allow-origin': '*'}))
-        pc.goto(URL + '#/sets'); pc.get_by_role('button', name='Japanese', exact=True).click(); expect(pc.locator('.settile')).to_have_count(17); expect(pc.locator('.tilepic.art')).to_have_count(2); shot(pc, 'ja-sets'); pc.get_by_placeholder('Find a set').fill('climax'); expect(pc.locator('.settile')).to_have_count(1); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
+        pc.goto(URL + '#/sets'); pc.get_by_role('button', name='Japanese', exact=True).click(); expect(pc.locator('.settile')).to_have_count(17); expect(pc.locator('.tilepic.art img.ok')).to_have_count(2); shot(pc, 'ja-sets'); pc.get_by_placeholder('Find a set').fill('climax'); expect(pc.locator('.settile')).to_have_count(1); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
         pc.get_by_role('tab').nth(1).click(); expect(pc.get_by_role('tab').nth(1)).to_contain_text('/195'); expect(pc.locator('.pocket').first).to_have_attribute('aria-label', re.compile('001 Ivysaur')); pc.locator('.pocket.out').nth(2).click(); expect(pc.locator('.pocket.in')).to_have_count(1); shot(pc, 'ja-binder')
         pc.locator('.pocket.in').first.click(); expect(pc.locator('dialog .jname')).to_have_text('フシギソウ'); expect(pc.locator('dialog .where')).to_contain_text('Pokémon Card 151 (Japanese)'); pc.keyboard.press('Escape')
         pc.locator('.more summary').click()

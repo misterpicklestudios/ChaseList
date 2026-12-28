@@ -1,5 +1,6 @@
 // Photos for cards that TCGdex has none of. photos.json (made by binder/photos/make.py) says which card shows the same drawing.
-// kind: 'same' (this very card), 'print' (another print of it) or 'en' (the English print of a Japanese card).
+// kind: 'own' or 'same' (this very card), 'print' (another print of it) or 'en' (the English print of a Japanese card).
+// A picture that Scrydex does not have comes back as the back of a card; that one has a size of its own.
 (function (root) {
   'use strict';
   const JA = root.JA || require('./ja.js'); let d = null, own, scry; const sets = new Map();
@@ -19,11 +20,32 @@
   }
   const url = (to, big) => { const [set, n] = split(to); return scry.has(set) ? `https://images.scrydex.com/pokemon/${to}/${big ? 'large' : 'small'}` : `https://images.pokemontcg.io/${set}/${n}${big ? '_hires' : ''}.png`; };
   const at = (id, big) => { const p = of(id); return p ? url(p.to, big) : ''; };
+  // Which sets have no Japanese pictures: learned while looking, and asked again after a week
+  const seen = new Map(), known = new Map(), WEEK = 6048e5; let none = {}; try { none = JSON.parse(localStorage.getItem('photos.none')) || {}; } catch { /* no storage */ }
+  const dead = (set) => set && Date.now() - (none[set] || 0) < WEEK;
+  function tell(set, ok) { if (!set) return; const n = seen.get(set) || { ok: 0, no: 0 }; seen.set(set, n); ok ? n.ok++ : n.no++; if (n.ok ? none[set] : n.no > 2) { n.ok ? delete none[set] : (none[set] = Date.now()); try { localStorage.setItem('photos.none', JSON.stringify(none)); } catch { /* full */ } } }
+  const scr = (to) => ({ s: `https://images.scrydex.com/pokemon/${to}/small`, b: `https://images.scrydex.com/pokemon/${to}/large` });
+  // Everything that can show this card, the best first. img: the address that TCGdex gives
+  function options(id, img) {
+    const out = [], [set, l] = split(JA.bare(id)), p = of(id); if (img) out.push({ s: `${img}/low.webp`, b: `${img}/high.webp`, kind: 'own' });
+    if (JA.is(id)) { const to = `${set.toLowerCase().replace(/-/g, '')}_ja`; out.push({ ...scr(`${to}-${plain(l)}`), kind: 'own', miss: '244x342', set: to }); }
+    else if (d?.more.includes(set)) out.push({ ...scr(`${set}-${plain(l)}`), kind: 'own', miss: '245x341' });
+    if (p) out.push({ s: url(p.to), b: url(p.to, true), kind: p.kind, miss: scry.has(split(p.to)[0]) ? '245x341' : '640x892' }); return out;
+  }
+  // Puts the first one that works in an <img>. done(option), or done(null) when there is none
+  function show(el, list, big, done) {
+    // Seen before: there at once, so a page that is drawn again does not blink
+    const key = list[0]?.s, was = known.get(key); if (was && !big) { el.src = was.s; el.onerror = () => { known.delete(key); show(el, list, big, done); }; Promise.resolve().then(() => done?.(was)); return el; }
+    let o = null, i = 0; const next = () => { do o = list[i++]; while (o && dead(o.set)); if (o) el.src = o.s; else { el.onload = el.onerror = null; done?.(null); } };
+    el.onerror = () => { tell(o?.set, false); next(); };
+    el.onload = () => { if (o.miss === `${el.naturalWidth}x${el.naturalHeight}`) { tell(o.set, false); return next(); } tell(o.set, true); el.onload = el.onerror = null; known.set(key, o); done?.(o); if (big) { const h = new Image(); h.onload = () => { el.src = h.src; }; h.src = o.b; } };
+    next(); return el;
+  }
   // Logo of an English set that has none; the finest card of a Japanese set for its cover
   const logo = (id) => { if (!d || JA.is(id)) return ''; const s = d.en[id] || (own.has(id) ? id : ''); return !s ? '' : scry.has(s) ? `https://images.scrydex.com/pokemon/${s}-logo/logo` : `https://images.pokemontcg.io/${s}/logo.png`; };
-  const cover = (id) => { const s = JA.bare(id), l = d && JA.is(id) && d.cover[s]; return l ? at(`${id}-${l}`) : ''; };
+  const cover = (id) => { const s = JA.bare(id), l = d && JA.is(id) && (d.cover[s] || '001'); return l ? `${id}-${l}` : ''; };
   // Some old Japanese lists have garbled names; the English print knows better
   const name = (id, now) => (d && JA.is(id) && d.names[JA.bare(id)]) || now;
-  const Photos = { ready: Promise.resolve(), load, use, of, at, logo, cover, name };
+  const Photos = { ready: Promise.resolve(), load, use, of, at, options, show, logo, cover, name };
   if (typeof module !== 'undefined') module.exports = Photos; else root.Photos = Photos;
 })(globalThis);

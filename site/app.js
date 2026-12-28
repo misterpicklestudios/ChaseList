@@ -209,10 +209,10 @@
   }
   function photo(card, size, eager) {
     const blank = () => h('span', { class: 'blank' }, h('b', {}, card.name), card.jp ? h('span', { lang: 'ja' }, card.jp) : '', h('span', {}, T.photoless));
-    const box = h('span', { class: 'photo' }), img = h('img', { alt: card.name, width: 245, height: 337, loading: eager ? 'eager' : 'lazy', decoding: 'async' });
-    // No photo of its own: the same card, or its English print, from the photo list
-    const other = () => Photos.ready.then(() => { const url = Photos.at(card.id, size === 'high'); img.onerror = () => box.replaceChildren(blank()); if (!url) return box.replaceChildren(blank()); img.src = url; if (!img.parentNode) box.replaceChildren(img); });
-    if (card.image) { img.onerror = other; img.src = `${card.image}/${size}.webp`; box.append(img); } else { box.append(blank()); other(); }
+    const box = h('span', { class: 'photo' }); if (!card.image) box.append(blank());
+    // Its own photo, the Japanese picture, or another print of it: the first one that works
+    const img = h('img', { alt: card.name, width: 245, height: 337, loading: eager || !card.image ? 'eager' : 'lazy', decoding: 'async' }), go = () => Photos.show(img, Photos.options(card.id, card.image), size === 'high', (o) => { if (!o) box.replaceChildren(blank()); else if (!img.parentNode) box.replaceChildren(img); });
+    if (card.image) { box.append(img); go(); } else Photos.ready.then(go);
     return box;
   }
 

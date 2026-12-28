@@ -124,6 +124,8 @@ for sid,cs in left.items():
 
 
 # ---- what the apps read ----
+# Promos that the open list leaves out, but the pictures are there under the same numbers
+MORE=['mep','svp']
 same_={}
 NEW=sorted(s for s in SETS if 'scrydex' in SETS[s]['images']['logo'])
 # The apps build the address of a picture from its number; whatever does not follow that rule is written out
@@ -157,7 +159,7 @@ for c in J:
     if k in out and c['category']=='Pokemon':
         r=({'Special illustration rare':9,'Mega Hyper Rare':8,'Character Super Rare':7,'Illustration rare':6,'Secret Rare':5,'Rare Shining':5,'Holo Rare':3,'Rare Holo':3,'Ultra Rare':4,'Hyper rare':4}.get(c.get('rarity'),0),c.get('hp') or 0,-int(re.sub(r'\D','',c['l']) or 0))
         if r>best.get(c['set'],((-1,),))[0]: best[c['set']]=(r,c['l'])
-data=dict(en={k:v for k,v in setmap.items() if k!=v},own=sorted(k for k,v in setmap.items() if k==v),x={**x,**no},same=same_,ja={s:{p:' '.join(v) for p,v in m.items()} for s,m in ja_.items()},names=names_,cover={k:v[1] for k,v in best.items()},scry=NEW)
+data=dict(en={k:v for k,v in setmap.items() if k!=v},own=sorted(k for k,v in setmap.items() if k==v),x={k:v for k,v in {**x,**no}.items() if k.rsplit('-',1)[0] not in MORE},more=MORE,same=same_,ja={s:{p:' '.join(v) for p,v in m.items()} for s,m in ja_.items()},names=names_,cover={k:v[1] for k,v in best.items()},scry=NEW)
 json.dump(data,open(OUT,'w'),ensure_ascii=False,separators=(',',':'),sort_keys=True)
 tot=sum(v[0] for v in info.values()); got=sum(v[1] for v in info.values())
 print(f'English {num+len(x)} of {len(E_)}, Japanese {got} of {tot}, names {len(names_)}'); assert got>tot*.85 and num>len(E_)*.9,'too few'
