@@ -43,8 +43,11 @@
   }
   // The booster pack and the booster box of a Japanese set, or else its logo. Told apart by shape: a pack is narrow, a box is about square, the back of a card means nothing there
   const packs = new Map(), size = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok({ src, w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => ok(null); i.src = src; });
+  // A number is a photo in the TCGplayer catalogue, a text one at Scrydex or a full address
+  const shot = (x) => (!x ? '' : typeof x === 'number' ? `https://tcgplayer-cdn.tcgplayer.com/product/${x}_400w.jpg` : x.startsWith('http') ? x : `https://images.scrydex.com/pokemon/${x}/large`);
   async function sealed(id) {
-    if (packs.has(id)) return packs.get(id); const to = `${JA.bare(id).toLowerCase().replace(/-/g, '')}_ja`, at = (x, s) => `https://images.scrydex.com/pokemon/${to}-${x}/${s}`, real = (i) => i && `${i.w}x${i.h}` !== '244x342' && `${i.w}x${i.h}` !== '245x341' && `${i.w}x${i.h}` !== '273x140';
+    if (packs.has(id)) return packs.get(id); await Photos.ready; const mine = d?.packs?.[JA.bare(id).toLowerCase()]; if (mine) { const got = { pack: shot(mine[0]), box: shot(mine[1]) }; packs.set(id, got); return got; }
+    const to = `${JA.bare(id).toLowerCase().replace(/-/g, '')}_ja`, at = (x, s) => `https://images.scrydex.com/pokemon/${to}-${x}/${s}`, real = (i) => i && `${i.w}x${i.h}` !== '244x342' && `${i.w}x${i.h}` !== '245x341' && `${i.w}x${i.h}` !== '273x140';
     let got = null; if (!dead(to + '-s')) { const two = (await Promise.all([size(at('s1', 'small')), size(at('s2', 'small'))])).filter(real), slim = two.sort((a, b) => a.w / a.h - b.w / b.h)[0], pack = two[1] || slim && slim.w / slim.h < 0.58 ? slim : null, box = two[1] || (pack ? null : slim); if (pack || box) got = { pack: pack?.src, box: box?.src }; else for (let i = 0; i < 3; i++) tell(to + '-s', false); }
     if (!got && !dead(to + '-l')) { const l = await size(at('logo', 'logo')); if (real(l) && l.w / l.h > 1) got = { logo: l.src }; else for (let i = 0; i < 3; i++) tell(to + '-l', false); }
     packs.set(id, got); return got;

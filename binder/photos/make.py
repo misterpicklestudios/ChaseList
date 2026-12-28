@@ -1,9 +1,9 @@
 """Finds a photo for cards that TCGdex has none of. Writes photos.json for both apps.
 A Japanese card gets the English print with the same drawing (same Pokemon, artist, HP and attacks); an English promo or kit card another print of itself.
 Only links and numbers are kept, no pictures. Sources: github.com/PokemonTCG/pokemon-tcg-data and github.com/tcgdex/cards-database (both open).
-python3 make.py <folder with ptcg and tcgdex, after prep.mjs> <photos.json>"""
+python3 make.py <folder with ptcg and tcgdex, after prep.mjs> <photos.json> [packs.json from packs.mjs]"""
 import json,glob,collections,re,unicodedata,sys,os
-OUT=os.path.abspath(sys.argv[2]); os.chdir(sys.argv[1])
+OUT=os.path.abspath(sys.argv[2]); PACKS=os.path.abspath(sys.argv[3]) if len(sys.argv)>3 else ''; HERE=os.path.dirname(os.path.abspath(__file__)); os.chdir(sys.argv[1])
 norm=lambda s:re.sub(r'[^a-z0-9]','',unicodedata.normalize('NFKD',s or '').lower())
 ill=lambda s:norm(re.sub(r'\(.*?\)','',s or ''))
 ED=json.load(open('en.json'));EI={}
@@ -165,7 +165,13 @@ for c in J:
     if k in out and c['category']=='Pokemon':
         r=({'Special illustration rare':9,'Mega Hyper Rare':8,'Character Super Rare':7,'Illustration rare':6,'Secret Rare':5,'Rare Shining':5,'Holo Rare':3,'Rare Holo':3,'Ultra Rare':4,'Hyper rare':4}.get(c.get('rarity'),0),c.get('hp') or 0,-int(re.sub(r'\D','',c['l']) or 0))
         if r>best.get(c['set'],((-1,),))[0]: best[c['set']]=(r,c['l'])
-data=dict(v=2,en={k:v for k,v in setmap.items() if k!=v},own=sorted(k for k,v in setmap.items() if k==v),x={k:v for k,v in {**x,**no}.items() if k.rsplit('-',1)[0] not in MORE},more=MORE,same=same_,ja={s:{p:' '.join(v) for p,v in m.items()} for s,m in ja_.items()},names=names_,cover={k:v[1] for k,v in best.items()},scry=NEW)
+# Booster pack and box: TCGplayer's catalogue by set code, then packs.json next to this file, which holds what was checked by eye and wins
+here=json.load(open(HERE+'/packs.json')); auto=json.load(open(PACKS))['packs'] if PACKS and os.path.exists(PACKS) else {}
+flat=lambda k: re.sub(r'(?<=\d)\+$','p',k).lower().replace('-',''); auto={flat(k):[v.get('p') or 0,v.get('b') or 0] for k,v in auto.items() if '#' not in k and not re.search('Promo|Special Box',v['name'])}
+packs_={s:auto[flat(s)] for s in {re.search(r"\bid: *['\"](.+?)['\"]",open(f).read())[1] for f in glob.glob('tcgdex/data-asia/*/*.ts')}|set(here) if flat(s) in auto}
+for s,v in here.items():
+    old=packs_.get(s,[0,0]); packs_[s]=[old[i] if v[i] is None else v[i] for i in (0,1)]
+data=dict(v=2,packs={k.lower():v for k,v in packs_.items()},en={k:v for k,v in setmap.items() if k!=v},own=sorted(k for k,v in setmap.items() if k==v),x={k:v for k,v in {**x,**no}.items() if k.rsplit('-',1)[0] not in MORE},more=MORE,same=same_,ja={s:{p:' '.join(v) for p,v in m.items()} for s,m in ja_.items()},names=names_,cover={k:v[1] for k,v in best.items()},scry=NEW)
 json.dump(data,open(OUT,'w'),ensure_ascii=False,separators=(',',':'),sort_keys=True)
 tot=sum(v[0] for v in info.values()); got=sum(v[1] for v in info.values())
 print(f'English {num+len(x)} of {len(E_)}, Japanese {got} of {tot}, names {len(names_)}'); assert got>tot*.85 and num>len(E_)*.9,'too few'

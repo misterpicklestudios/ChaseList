@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; img-src 'self' data: blob: https://assets.tcgdex.net https://images.pokemontcg.io https://images.scrydex.com; media-src 'self' blob:; connect-src 'self' https://api.tcgdex.net https://assets.tcgdex.net https://images.pokemontcg.io https://images.scrydex.com https://api.frankfurter.dev; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; img-src 'self' data: blob: https://assets.tcgdex.net https://images.pokemontcg.io https://images.scrydex.com https://tcgplayer-cdn.tcgplayer.com; media-src 'self' blob:; connect-src 'self' https://api.tcgdex.net https://assets.tcgdex.net https://images.pokemontcg.io https://images.scrydex.com https://tcgplayer-cdn.tcgplayer.com https://api.frankfurter.dev; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(self), microphone=(), geolocation=()

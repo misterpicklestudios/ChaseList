@@ -6,7 +6,7 @@ self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 let puts = 0;
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url); if (e.request.method !== 'GET') return;
-  if (['assets.tcgdex.net', 'images.pokemontcg.io', 'images.scrydex.com'].includes(url.hostname)) e.respondWith(caches.open(PHOTOS).then(async (c) => {
+  if (['assets.tcgdex.net', 'images.pokemontcg.io', 'images.scrydex.com', 'tcgplayer-cdn.tcgplayer.com'].includes(url.hostname)) e.respondWith(caches.open(PHOTOS).then(async (c) => {
     const hit = await c.match(url.href); if (hit) return hit;
     const res = await fetch(url.href, { mode: 'cors', credentials: 'omit' }).catch(() => fetch(e.request));
     if (res.ok) { c.put(url.href, res.clone()).catch(() => 0); if (++puts % 50 === 0) c.keys().then((k) => k.slice(0, Math.max(0, k.length - 3000)).forEach((x) => c.delete(x))); }

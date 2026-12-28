@@ -5,7 +5,7 @@ self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (['assets.tcgdex.net', 'images.pokemontcg.io', 'images.scrydex.com'].includes(url.hostname)) {
+  if (['assets.tcgdex.net', 'images.pokemontcg.io', 'images.scrydex.com', 'tcgplayer-cdn.tcgplayer.com'].includes(url.hostname)) {
     e.respondWith(caches.open(PHOTOS).then(async (c) => {
       const hit = await c.match(url.href);
       if (hit) return hit;

@@ -13,12 +13,11 @@ def img(route):
 def other(route):
     # Scrydex answers with the back of a card when it has no picture: here for every Japanese card except those of Wild Blaze
     u = route.request.url; w, t = 244 if '_ja-' in u and 'xy2_ja' not in u else 245, 342
-    if 'sv2a_ja-s1' in u: w = 169
-    if 'sv2a_ja-s2' in u: w, t = 245, 245
-    if 's8b_ja-logo' in u: w, t = 250, 61
+    if '/565242_' in u: w = 169
+    if '/565243_' in u: w, t = 245, 245
     route.fulfill(content_type='image/svg+xml', headers={'access-control-allow-origin': '*'}, body=f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{t}" viewBox="0 0 {w} {t}"><rect width="{w}" height="{t}" rx="11" fill="#8fb7d8"/><rect x="18" y="{t * .15}" width="{w - 36}" height="{t * .4}" fill="#fff8"/></svg>')
 def watch(ctx, name, errs):
-    ctx.route('https://assets.tcgdex.net/**', img); ctx.route(re.compile('https://images.(pokemontcg.io|scrydex.com)/'), other); ctx.route('https://api.frankfurter.dev/**', lambda r: r.fulfill(json={'rates': {'USD': 1.1}}, headers={'access-control-allow-origin': '*'}))
+    ctx.route('https://assets.tcgdex.net/**', img); ctx.route(re.compile('https://(images.pokemontcg.io|images.scrydex.com|tcgplayer-cdn.tcgplayer.com)/'), other); ctx.route('https://api.frankfurter.dev/**', lambda r: r.fulfill(json={'rates': {'USD': 1.1}}, headers={'access-control-allow-origin': '*'}))
     def api(r):
         q = r.request.url
         if '/cards/' in q: i = q.split('/')[-1]; r.fulfill(json=dict(id=i, name='Venusaur', localId=i[-3:], image=f'https://assets.tcgdex.net/en/sv/sv08/{i[-3:]}', variants=dict(normal=True, reverse=True), pricing=dict(cardmarket=dict(idProduct=5, trend=2.5, **{'trend-holo': 4}))), headers={'access-control-allow-origin': '*'})
@@ -82,7 +81,9 @@ try:
         pc.get_by_placeholder('Name, for').fill('mew  151'); expect(pc.locator('.cell > b')).to_have_text(['Mew ex', 'Mewtwo ex']); cp.unroute('https://api.tcgdex.net/v2/en/cards?**')
         # Japanese: own sets, own versions, and on to the wishlist
         cp.route('https://api.tcgdex.net/v2/ja/cards?**', lambda r: r.fulfill(json=[dict(id='SV2a-005', name='リザードンex', localId='005'), dict(id='S8b-005', name='リザードンV', localId='005'), dict(id='CS1a-005', name='リザードンex', localId='005')], headers={'access-control-allow-origin': '*'}))
-        pc.goto(URL + '#/sets'); pc.get_by_role('button', name='Japanese', exact=True).click(); expect(pc.locator('.settile')).to_have_count(17); expect(pc.locator('.settile .sealed .pack')).to_have_count(1); expect(pc.locator('.settile .sealed .box')).to_have_count(1); expect(pc.locator('.settile .sealed .mark')).to_have_count(1); shot(pc, 'ja-sets'); pc.get_by_placeholder('Find a set').fill('climax'); expect(pc.locator('.settile')).to_have_count(1); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
+        pc.goto(URL + '#/sets'); pc.get_by_role('button', name='Japanese', exact=True).click(); expect(pc.locator('.settile')).to_have_count(17); expect(pc.locator('.settile .sealed .pack')).to_have_count(2); expect(pc.locator('.settile .sealed .box')).to_have_count(2); pc.wait_for_timeout(300)
+        look = pc.locator('.settile .sealed').first.evaluate("(e) => { const [p, b] = [...e.children].map((i) => ({ r: i.getBoundingClientRect(), fit: getComputedStyle(i).objectFit })); return [p.r.right <= b.r.left, p.fit, b.fit]; }"); assert look == [True, 'contain', 'contain'], look
+        shot(pc, 'ja-sets'); pc.get_by_placeholder('Find a set').fill('climax'); expect(pc.locator('.settile')).to_have_count(1); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
         pc.get_by_role('tab').nth(1).click(); expect(pc.get_by_role('tab').nth(1)).to_contain_text('/195'); expect(pc.locator('.pocket').first).to_have_attribute('aria-label', re.compile('001 Ivysaur')); pc.locator('.pocket.out').nth(2).click(); expect(pc.locator('.pocket.in')).to_have_count(1); shot(pc, 'ja-binder')
         pc.locator('.pocket.in').first.click(); expect(pc.locator('dialog .jname')).to_have_text('フシギソウ'); expect(pc.locator('dialog .where')).to_contain_text('Pokémon Card 151 (Japanese)'); pc.keyboard.press('Escape')
         pc.locator('.more summary').click()

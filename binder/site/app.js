@@ -65,7 +65,7 @@
   const near = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { near.unobserve(e.target); e.target.fetchNow(); } }), { rootMargin: '400px' });
   function SEAL(s, other) {
     const e = h('span', { class: 'sealed', role: 'img', 'aria-label': s.name }), pic = (src, cls) => src && h('img', { src, alt: '', class: cls, draggable: 'false' });
-    const fill = (g) => { if (g) put(e, pic(g.logo, 'mark'), pic(g.box, 'box'), pic(g.pack, 'pack')); else if (other) e.replaceWith(...[].concat(other())); };
+    const fill = (g) => { if (g) { put(e, pic(g.logo, 'mark'), pic(g.pack, 'pack'), pic(g.box, 'box')); e.classList.toggle('shown', !g.logo); } else if (other) e.replaceWith(...[].concat(other())); };
     if (Photos.packs.has(s.id) && Photos.packs.get(s.id)) fill(Photos.packs.get(s.id)); else { e.fetchNow = () => Photos.sealed(s.id).then(fill); near.observe(e); } return e;
   }
   const FRONT = (s) => (JA.is(s.id) ? SEAL(s, () => CARD(s)) : LOGO(s)), TILE = (s) => (JA.is(s.id) ? h('span', { class: 'tilepic' }, SEAL(s, () => CROP(s))) : h('span', { class: 'tilepic' }, LOGO(s)));
