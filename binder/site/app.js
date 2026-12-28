@@ -42,9 +42,10 @@
   const live = h('a', { class: 'live', href: '#/you' });
   function drawLive() { const s = Store.state; live.dataset.s = s; live.title = live.ariaLabel = { live: T.syncOn(Store.devices), busy: T.syncBusy, off: T.syncOff, none: T.syncNone }[s]; live.replaceChildren(h('i'), s === 'live' && Store.devices > 1 ? h('b', {}, Store.devices) : ''); screen?.status?.(); }
   Store.onStatus(drawLive);
+  const brand = h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', width: 38, height: 38, alt: '' }), 'Binderful');
   function frame(at, cls, ...kids) {
     const tab = (id, hash) => h('a', { href: hash, class: at === id ? 'here' : '', 'aria-current': at === id ? 'page' : null }, icon(I[id]), h('span', {}, T[id]));
-    $app.replaceChildren(h('header', {}, h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', width: 38, height: 38, alt: '' }), 'Binderful'), live), h('nav', {}, tab('shelf', '#/'), tab('scan', cls === 'inset' ? '#/scan/' + ls.get('last', '') : '#/scan'), tab('find', '#/find'), tab('you', '#/you')), h('main', { class: cls }, kids)); drawLive();
+    $app.replaceChildren(h('header', {}, brand, live), h('nav', {}, tab('shelf', '#/'), tab('scan', cls === 'inset' ? '#/scan/' + ls.get('last', '') : '#/scan'), tab('find', '#/find'), tab('you', '#/you')), h('main', { class: cls }, kids)); drawLive();
   }
 
   // ---- numbers ----

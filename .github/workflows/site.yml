@@ -41,9 +41,12 @@ jobs:
           cd binder/site && v=${GITHUB_SHA::8}${GITHUB_RUN_ID: -4}
           sed -i -E "s#(href|src)=\"(style\.css|[a-z]+\.js|icon\.svg)\"#\1=\"\2?v=$v\"#g" index.html && sed -i "s#VERSION = 'dev'#VERSION = '$v'#" sw.js core.js
           grep -q "style.css?v=$v" index.html && grep -q "VERSION = '$v'" sw.js
-      - run: node deploy.mjs
+      - id: go
+        run: node deploy.mjs
         working-directory: binder/server
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
+      - run: node test/online.mjs ${{ steps.go.outputs.url }}
+        working-directory: binder/server
   # The first address (GitHub Pages) sends visitors, their list and old share links on to the new one
   old-address:
     needs: online
