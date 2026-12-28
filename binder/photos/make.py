@@ -151,7 +151,13 @@ names_={}; ROUGH=re.compile(r'^(PCG|ADV|E\d|neo|VS|web|PMCG)')
 for c in J:
     k=f"{c['set']}-{c['l']}"; now=EN[c['name']['ja']]; poor=bool(jp.search(now)) or bool(re.search(r'\d+/\d+$',now)); want=PN[out[k]]['name'] if k in out else ''
     if c['category']=='Pokemon' and not want and poor and c.get('dexId'): want=sp[int(c['dexId'][0])-1]
-    if want and norm(want)!=norm(now) and (poor or ROUGH.match(c['set'])): names_[k]=want
+    if want and want!=now and (poor or ROUGH.match(c['set']) and norm(want)!=norm(now)): names_[k]=want
+OWNER={'フォークナー':'Falkner','Bugsy':'Bugsy','ホイットニー':'Whitney','モーティ':'Morty','Morty':'Morty','チャック':'Chuck','ジャスミン':'Jasmine','Jasmine':'Jasmine','プライス':'Pryce','クレア':'Clair','ウィル':'Will','ジャニーン':'Janine','ブルーノ':'Bruno','カレン':'Karen','ランス':'Lance','ロケット':"Team Rocket",'Rocket':"Team Rocket",'ブロック':'Brock','ミスティ':'Misty','エリカ':'Erika','サブリナ':'Sabrina','ブレイン':'Blaine','ジョバンニ':'Giovanni','コガ':'Koga'}
+for c in J:
+    n=c['name']['ja']; k=f"{c['set']}-{c['l']}"; i=n.find('の')
+    if ROUGH.match(c['set']) and c['category']=='Pokemon' and k not in out and n[:i] in OWNER:
+        r=sp[int(c['dexId'][0])-1] if c.get('dexId') else n[i+1:].title()
+        if not jp.search(r): names_[k]=f"{OWNER[n[:i]]}'s {r}"
 # The card on the cover of a Japanese set: its rarest one with a photo
 best={}
 for c in J:
