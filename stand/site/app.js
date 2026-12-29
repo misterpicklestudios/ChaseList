@@ -92,7 +92,7 @@
   // ---- not connected yet ----
   function door(code) {
     const steps = h('ol', { class: 'steps' }, [[T.s1, T.s1p], [T.s2, T.s2p], [T.s3, T.s3p]].map(([a, b]) => h('li', {}, h('b', {}, a), h('span', {}, b)))), go = async (c, b) => { if (b) b.disabled = true; try { await Store.connectCode(c); toast('✓ ' + T.connected); await enter(); } catch (e) { toast(e.status === 422 ? T.badCode : T.offline); if (b) b.disabled = false; } };
-    const type = () => { const inp = h('input', { type: 'text', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'ABCD EFGH', 'aria-label': T.haveCode }), d = modal('ask', h('h2', {}, T.haveCode), h('p', {}, T.codeP), h('form', { onsubmit: async (e) => { e.preventDefault(); await go(inp.value); if (Store.account) d.close(); } }, inp, h('button', { class: 'main' }, T.readyB))); inp.focus(); };
+    const type = () => { const inp = h('input', { type: 'text', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'ABCD EFGH', 'aria-label': T.haveCode }), d = modal('ask', h('h2', {}, T.haveCode), h('p', {}, T.codeP), h('form', { onsubmit: async (e) => { e.preventDefault(); if (inp.value.replace(/[^a-z0-9]/gi, '').length > 12) return toast(T.pFirst); await go(inp.value); if (Store.account) d.close(); } }, inp, h('button', { class: 'main' }, T.readyB))); inp.focus(); };
     frame('', code ? h('section', { class: 'hello' }, h('h1', {}, T.ready), h('p', {}, T.readyP), h('button', { type: 'button', class: 'main big', onclick: (e) => go(code, e.currentTarget) }, T.readyB))
       : h('section', { class: 'hello' }, h('h1', {}, T.heroT), h('p', {}, T.heroP), h('a', { class: 'btn main big', href: BINDERFUL + '#cardstand' }, T.connect), h('small', {}, T.connectP), h('p', { class: 'cost' }, T.pDoor(money(4.99), money(39.99))), h('button', { type: 'button', class: 'lnk', onclick: type }, T.haveCode)), steps, foot()); screen = {};
   }
@@ -257,7 +257,7 @@
   // ---- more ----
   let installer = null; addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; });
   function premiumPanel() {
-    if (!P.on) return h('section', { class: 'panel premium' }, h('h2', {}, 'Pickle Premium'), P.until ? h('p', { class: 'warn' }, T.pOver) : null, h('p', {}, T.pT), h('button', { type: 'button', class: 'main', onclick: offer }, T.pSee));
+    if (!P.on) return h('section', { class: 'panel premium' }, h('h2', {}, 'Pickle Premium'), P.until ? h('p', { class: 'warn' }, T.pOver) : null, h('p', {}, T.pT), h('button', { type: 'button', class: 'main', onclick: offer }, T.pSee), h('b', {}, T.pHave), codeForm());
     const made = h('div', { class: 'made', 'aria-live': 'polite' }); let days = 30;
     return h('section', { class: 'panel premium' }, h('h2', {}, 'Pickle Premium'), h('p', {}, '✓ ' + (P.kind === 'owner' ? T.pOwner : P.until ? T.pUntil(new Date(P.until).toLocaleDateString(Kit.lang === 'nl' ? 'nl-BE' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : T.pRuns)), P.kind === 'gumroad' && h('p', { class: 'hint' }, T.pStop),
       P.kind === 'owner' && [h('h3', {}, T.gT), h('p', { class: 'hint' }, T.gP), h('div', { class: 'row' }, sel(T.gFor, days, [[30, T.g30], [365, T.g365], [0, T.g0]], (v) => { days = +v; }), h('button', { type: 'button', onclick: async () => { try { const { code } = await Store.post('/api/premium/gift', { days }); put(made, h('code', {}, code), h('button', { type: 'button', class: 'lnk', onclick: () => copy(code) }, T.gCopy)); } catch { toast(T.failed); } } }, T.gB)), made]);
