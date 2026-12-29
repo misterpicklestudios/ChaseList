@@ -87,7 +87,8 @@ jobs:
       - id: go
         run: node deploy.mjs
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
-      - run: node test/server.mjs ${{ steps.go.outputs.url }}
+      # Right after going online some places still answer with the version before
+      - run: sleep 40; node test/server.mjs ${{ steps.go.outputs.url }} || { sleep 60; node test/server.mjs ${{ steps.go.outputs.url }}; }
   # The first address (GitHub Pages) sends visitors, their list and old share links on to the new one
   old-address:
     needs: online
