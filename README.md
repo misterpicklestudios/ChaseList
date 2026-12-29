@@ -34,3 +34,10 @@ Tests: `cd server && npm test`, `python3 test/online.py` (two devices and a buye
 `photos.js` and `photos.json` (the same in `site/` and `binder/site/`) say which other print shows the same drawing when TCGdex has no photo. Made by `binder/photos/make.py` from two open databases; the weekly `cards.yml` refreshes the list for Binderful. Only addresses are kept, no pictures.
 
 Rip Room keeps saved games and crews in `rip/server`; the game itself is in PicklePortfolio.
+
+## Pickle Premium
+
+Selling with Cardstand needs Pickle Premium. The check is on the server (`stand/server/src/premium.js`).
+- Payment: a Gumroad membership with a licence key. Fill in `GUMROAD_PRODUCT` (product id) and `GUMROAD_URL` (product page) in `stand/server/wrangler.json`. While they are empty the window says that buying opens soon.
+- A licence is asked again at Gumroad every 12 hours. No answer from Gumroad: Premium stays on for a week.
+- `OWNER` is the hash of the owner's code, never the code itself. The owner can make free codes under More.
