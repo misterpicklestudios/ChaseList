@@ -32,3 +32,5 @@ Tests: `cd server && npm test`, `python3 test/online.py` (two devices and a buye
 ## Photos for cards without one
 
 `photos.js` and `photos.json` (the same in `site/` and `binder/site/`) say which other print shows the same drawing when TCGdex has no photo. Made by `binder/photos/make.py` from two open databases; the weekly `cards.yml` refreshes the list for Binderful. Only addresses are kept, no pictures.
+
+Rip Room keeps saved games and crews in `rip/server`; the game itself is in PicklePortfolio.
