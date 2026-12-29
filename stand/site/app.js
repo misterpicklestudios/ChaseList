@@ -32,11 +32,11 @@
       for (const [pk, h1, , keep] of Logic.piles(k, n, Store.get('i:' + k), S)) items.push({ k: pk, own: h1, all: n, keep, t, id, setId, c, v, set: (s?.name || setId) + (JA.is(setId) ? ' (Japanese)' : ''), date: s?.date || '', no: c.l + (s?.official && /^\d+$/.test(c.l) ? '/' + String(s.official).padStart(c.l.length, '0') : ''), market: Core.price(v, 'EUR', rate)?.amount || 0, cm: (c.v.find((x) => x.cm) || {}).cm });
     }
   }
-  let reading = null, again = false;
+  let vaults = [], reading = null, again = false;
   async function read() {
     if (!Store.account) return; if (reading) { again = true; return reading; }
     reading = (async () => {
-      let list = null; try { const r = await fetch('/api/collection'); if (r.status === 401) { await Store.check(); route(); return; } if (r.ok) list = (await r.json()).items; } catch { /* offline */ }
+      let list = null; try { const r = await fetch('/api/collection'); if (r.status === 401) { await Store.check(); route(); return; } if (r.ok) { const b = await r.json(), was = JSON.stringify(vaults); list = b.items; vaults = b.vaults || []; if (JSON.stringify(vaults) !== was) screen?.vaults?.(); } } catch { /* offline */ }
       if (list) { if (!first && JSON.stringify(list) === JSON.stringify(own)) return; Store.keep('col', list); } else if (!own.length) list = (await Store.kept('col'))?.v || [];
       if (list) own = list; first = false;
       const ids = [...new Set(own.map(([k]) => Core.setIdOf(k.split('|')[0])))], need = ids.filter((id) => own.some(([k]) => Core.setIdOf(k.split('|')[0]) === id && !cardsOf.has(k.split('|')[0]))); busy = [0, need.length]; build(); screen?.data?.();
@@ -89,6 +89,12 @@
     const quick = [0.25, 0.5, 1], other = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': T.minOther, placeholder: T.minOther, value: quick.includes(S.min) ? '' : num2(S.min), onchange: () => { const n = amount(other.value); if (n >= 0.02 && n <= 100) { setTo('min', n); redraw(); } } });
     return h('div', { class: 'floor' }, h('span', {}, h('b', {}, T.min), h('small', {}, T.minP)), h('div', { class: 'row', role: 'group', 'aria-label': T.min }, quick.map((n) => h('button', { type: 'button', 'aria-pressed': S.min === n, onclick: () => { setTo('min', n); redraw(); } }, money(n))), other));
   }
+  // Binderful can hold cards in several vaults. Only the vaults you choose are for sale
+  const vname = (v) => v.name || T.mainV;
+  function from(redraw) {
+    if (vaults.length < 2) return [];
+    return h('div', { class: 'floor from' }, h('span', {}, h('b', {}, T.fromT), h('small', {}, T.fromP)), h('div', { class: 'row', role: 'group', 'aria-label': T.fromT }, vaults.map((v) => h('button', { type: 'button', 'aria-pressed': v.sell, onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await Store.post('/api/vault', { id: v.id, sell: !v.sell }); v.sell = !v.sell; } catch { toast(T.failed); } redraw(); await read(); } }, vname(v), h('small', {}, ` ${v.cards}`)))));
+  }
   function filtered() {
     const w = view.q.trim().toLowerCase().split(/\s+/).filter(Boolean), out = [];
     for (const x of items) { const st = state(x), o = st.o; if ((view.set && x.setId !== view.set) || (view.lang && st.lang !== view.lang)) continue; if (!{ bulk: st.qty && st.price && st.price < Math.max(1, S.lot), stamp: x.v.stamp.length || x.v.subtype, sale: st.qty, no: !st.qty, noprice: !st.price, photo: st.photos.length, ebay: o?.e, market: o?.m, all: 1 }[view.show]) continue; if (w.length && !w.every((q) => `${x.c.n} ${as(x.c, st.lang, late).n} ${x.c.j || ''} ${x.no} ${x.set} ${verName(x.v)}`.toLowerCase().includes(q))) continue; out.push([x, st]); }
@@ -119,16 +125,16 @@
       const menu = h('details', { class: 'menu' }, h('summary', {}, T.bulk), h('div', {}, h('button', { type: 'button', onclick: act({ off: 1, q: null }, T.bulkOff) }, T.bulkOff), h('button', { type: 'button', onclick: act({ off: null, q: null }, T.bulkOn) }, T.bulkOn), h('span', {}, T.bulkCond), h('div', { class: 'row' }, Logic.CONDS.map((c) => h('button', { type: 'button', onclick: act({ c: c === S.cond ? null : c }, `${T.bulkCond} ${c}`) }, c))), h('span', {}, T.lang), h('div', { class: 'row' }, Logic.LANGS.map((l) => h('button', { type: 'button', title: Logic.AD[Kit.lang].langs[l], onclick: act((x) => ({ l: l === usual(x) ? null : l }), Logic.AD[Kit.lang].langs[l]) }, l.toUpperCase()))),
         h('span', {}, T.bulkPrice), h('div', { class: 'row' }, [0.25, 0.5, 1].map((n) => h('button', { type: 'button', onclick: act({ p: n }, `${T.bulkPrice} ${money(n)}`) }, money(n))), h('button', { type: 'button', onclick: act({ p: null }, T.reset) }, T.market1)))); return menu; };
     function draw() {
-      if (!own.length) { put(list); put(more); put(tools); rules.hidden = low.hidden = true; put(stats); put(load); load.hidden = true; if (!first) put(list, h('li', { class: 'nothing' }, h('p', {}, T.noneYet), h('a', { class: 'btn main', href: BINDERFUL }, T.openBinder))); else put(list, h('li', { class: 'nothing' }, T.loading)); return; }
+      if (!own.length) { put(list); put(more); put(tools); rules.hidden = low.hidden = true; put(stats); put(load); load.hidden = true; if (!first) put(list, h('li', { class: 'nothing' }, h('p', {}, vaults.some((v) => v.cards) ? T.noneFrom : T.noneYet), h('a', { class: 'btn main', href: BINDERFUL }, T.openBinder))); else put(list, h('li', { class: 'nothing' }, T.loading)); return; }
       rules.hidden = low.hidden = false; top(); const ids = [...new Set(items.map((x) => x.setId))].sort((a, b) => (sets.get(b)?.date || '').localeCompare(sets.get(a)?.date || '')); if (view.set && !ids.includes(view.set)) view.set = ''; const tongues = [...new Set(items.map((x) => state(x).lang))].sort((a, b) => Logic.LANGS.indexOf(a) - Logic.LANGS.indexOf(b)); if (view.lang && !tongues.includes(view.lang)) view.lang = '';
       const pick = (label, value, options, on) => h('select', { 'aria-label': label, onchange: (e) => { on(e.target.value); shown = 60; draw(); } }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
       put(tools, pick(T.allSets, view.set, [['', T.allSets], ...ids.map((id) => [id, items.find((x) => x.setId === id).set])], (v) => { view.set = v; }), tongues.length > 1 && pick(T.langsAll, view.lang, [['', T.langsAll], ...tongues.map((l) => [l, Logic.AD[Kit.lang].langs[l]])], (v) => { view.lang = v; }), pick(T.show.all, view.show, Object.entries(T.show), (v) => { view.show = v; }), pick(T.sorts.worth, view.sort, Object.entries(T.sorts), (v) => { view.sort = v; ls.set('sort', v); }), bulk());
       some = filtered(); put(list, some.length ? some.slice(0, shown).map(([x]) => row(x)) : h('li', { class: 'nothing' }, busy[0] < busy[1] ? T.loading : T.none)); drawMore();
     }
     const drawMore = () => put(more, some.length > shown && h('button', { type: 'button', onclick: () => { list.append(...some.slice(shown, shown + 120).map(([x]) => row(x))); shown += 120; drawMore(); } }, T.moreN(some.length - shown)));
-    const redo = () => { top(); put(low, floor(redo)); for (const e of list.children) e.update?.(); }, low = h('div', {}); rules.append(rulesPanel(redo)); put(low, floor(redo));
-    frame('stock', stats, low, rules, h('div', { class: 'find' }, search, tools), load, list, more, foot()); draw();
-    screen = { data: () => { if (list.contains(document.activeElement) && document.activeElement.matches('input')) { document.activeElement.addEventListener('blur', () => setTimeout(() => screen?.data?.(), 200), { once: true }); return top(); } draw(); }, change: (keys) => { top(); const all = keys.some((k) => k.startsWith('s:')); for (const e of list.children) if (e.x && (all || hit(keys, e.x))) e.update(); } };
+    const redo = () => { top(); put(low, floor(redo)); for (const e of list.children) e.update?.(); }, low = h('div', {}), src = h('div', { class: 'src' }), drawFrom = () => put(src, from(drawFrom)); drawFrom(); rules.append(rulesPanel(redo)); put(low, floor(redo));
+    frame('stock', stats, src, low, rules, h('div', { class: 'find' }, search, tools), load, list, more, foot()); draw();
+    screen = { vaults: drawFrom, data: () => { if (list.contains(document.activeElement) && document.activeElement.matches('input')) { document.activeElement.addEventListener('blur', () => setTimeout(() => screen?.data?.(), 200), { once: true }); return top(); } draw(); }, change: (keys) => { top(); const all = keys.some((k) => k.startsWith('s:')); for (const e of list.children) if (e.x && (all || hit(keys, e.x))) e.update(); } };
   }
 
   // ---- one card ----

@@ -35,3 +35,13 @@ test('order and sync', () => {
   assert.equal(C.toCsv([['=1+1', 'a,b', -2]]), "'=1+1,\"a,b\",-2");
   assert.equal(C.bare('TG012'), 'TG12'); assert.equal(C.bare('004'), '4');
 });
+test('vaults: every copy lies in one place', () => {
+  const kv = { 'c:a-1|normal': 3, 'p:bbbbbb:a-1|normal': 2, 'p:cccccc:a-1|normal': 5 }, get = (k) => kv[k], ids = ['bbbbbb', 'cccccc'];
+  assert.deepEqual(C.spreadOf(get, ids, 'a-1|normal'), { bbbbbb: 2, cccccc: 1, main: 0 }, 'never more than you own');
+  assert.deepEqual(C.spreadOf(get, ['bbbbbb'], 'a-1|normal'), { bbbbbb: 2, main: 1 }, 'a deleted vault gives its cards back');
+  assert.deepEqual(C.lay(ids, 'k', { main: 1, cccccc: 2 }), { 'p:bbbbbb:k': null, 'p:cccccc:k': 2, 'c:k': 3 }); assert.deepEqual(C.lay(ids, 'k', {}), { 'p:bbbbbb:k': null, 'p:cccccc:k': null, 'c:k': null });
+  assert.deepEqual(C.move({ main: 1, x: 2, y: 0 }, '', 'y', 2), { main: 0, x: 1, y: 2 }); assert.deepEqual(C.move({ main: 1, x: 2 }, 'x', 'main', 9), { main: 3, x: 0 }); assert.deepEqual(C.move({ main: 1, x: 2 }, '', 'x', 3), { main: 0, x: 3 });
+  for (let n = 0; n < 300; n++) { const r = () => Math.floor(Math.random() * 5), now = { main: r(), x: r(), y: r() }, then = C.move(now, ['', 'main', 'x'][n % 3], ['y', 'x', 'main'][r() % 3], r()); assert.equal(then.main + then.x + then.y, now.main + now.x + now.y); assert.ok(Math.min(...Object.values(then)) >= 0); }
+  assert.deepEqual(C.selling([], undefined), ['main']); assert.deepEqual(C.selling([['w', ['Work', 1]], ['p', ['Private', 0]]], undefined), ['w']); assert.deepEqual(C.selling([['w', ['Work', 1]]], ['', 1]), ['main', 'w']); assert.deepEqual(C.selling([['w', ['Work', 0]]], ['', 0]), []);
+  for (const k of ['v:abc123', 'p:abc123:sv03.5-001|reverse.f_pokeball', 'q:abc123:sv03.5']) assert.ok(C.goodEntry([k, 1, 5]), k); for (const k of ['v:x', 'p:abc123:zz', 'q:ABC123:sv1']) assert.ok(!C.goodEntry([k, 1, 5]), k);
+});

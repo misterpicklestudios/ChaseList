@@ -15,6 +15,12 @@ try {
   // sold here is gone there, and can be put back
   assert.equal((await pc.call('POST', '/api/sold', { key: 'sv03.5-001|normal', n: 2 })).b.left, 1); assert.equal((await col())['sv03.5-001|normal'], 1);
   assert.equal((await pc.call('POST', '/api/sold', { key: 'sv03.5-001|normal', n: -2 })).b.left, 3); assert.equal((await pc.call('POST', '/api/sold', { key: 'x', n: 1 })).s, 400);
+  // vaults: only the chosen ones are for sale, and a sold card leaves the vault it lay in
+  await put(bind, [['v:aaaaaa', ['Private', 0]], ['v:bbbbbb', ['Work', 1]], ['p:bbbbbb:sv03.5-001|normal', 2], ['p:aaaaaa:sv03.5-006|reverse', 1]]);
+  assert.deepEqual(await col(), { 'sv03.5-001|normal': 2 }, 'only Work'); const vs = async () => Object.fromEntries((await pc.call('GET', '/api/collection')).b.vaults.map((v) => [v.id, [v.name, v.cards, v.sell]])); assert.deepEqual(await vs(), { main: ['', 1, false], aaaaaa: ['Private', 1, false], bbbbbb: ['Work', 2, true] });
+  assert.equal((await pc.call('POST', '/api/sold', { key: 'sv03.5-001|normal', n: 5 })).b.left, 0); assert.deepEqual((await vs()).main, ['', 1, false], 'your own copy is safe'); assert.equal((await pc.call('POST', '/api/sold', { key: 'sv03.5-001|normal', n: -2 })).b.left, 2); assert.equal((await vs()).bbbbbb[1], 2, 'back where it came from');
+  assert.equal((await pc.call('POST', '/api/vault', { id: 'main', sell: true })).s, 200); assert.equal((await col())['sv03.5-001|normal'], 3); assert.equal((await pc.call('POST', '/api/vault', { id: 'bbbbbb', sell: false })).s, 200); assert.equal((await col())['sv03.5-001|normal'], 1); assert.equal((await pc.call('POST', '/api/vault', { id: 'zzzzzz', sell: true })).s, 404); assert.equal((await device(S.base).call('POST', '/api/vault', { id: 'main', sell: true })).s, 401);
+  await put(bind, [['v:aaaaaa', null], ['v:bbbbbb', null]]); assert.deepEqual(await col(), { 'sv03.5-001|normal': 3, 'sv03.5-006|reverse': 1 }, 'vaults gone, cards back');
   // the shop shows only what is for sale
   assert.equal((await phone.call('GET', '/api/shop/' + me.slug)).s, 404, 'closed until opened'); const buyer = device(S.base);
   const r = await put(pc, [['s:shop', 1], ['s:name', 'Test'], ['i:sv03.5-006|reverse', { off: 1 }], ['i:sv03.5-001|normal', { q: 2, c: 'EX', p: 4.5 }], ['c:sv03.5-001|normal', 9]]); assert.ok(Array.isArray(r.b));

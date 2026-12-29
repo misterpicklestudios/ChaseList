@@ -202,6 +202,8 @@ export class Sister extends WorkerEntrypoint {
     return (await this.env.DB.prepare('SELECT id FROM accounts WHERE id = ?').bind(to).first())?.id || null;
   }
   collection(account) { return box(this.env, account).cards(); }
+  vaults(account) { return box(this.env, account).vaults(); }
+  sell(account, id, on) { return box(this.env, account).sell(String(id), !!on); }
   // Sold: out of the binder, on every device at once. A negative number puts it back
   take(account, key, n) { return box(this.env, account).take(key, n); }
   async data(path) {
@@ -219,11 +221,35 @@ export class Binder extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
   good(e) { return Core.goodEntry(e); }
-  cards() { return this.sql.exec("SELECT k, v, t FROM kv WHERE k LIKE 'c:%' AND v != 'null'").toArray().map((r) => [r.k.slice(2), JSON.parse(r.v), r.t]); }
+  entries(like) { return this.sql.exec('SELECT k, v, t FROM kv WHERE k LIKE ? AND v != ?', like, 'null').toArray().map((r) => [r.k.slice(2), JSON.parse(r.v), r.t]); }
+  value(k) { const r = this.sql.exec('SELECT v FROM kv WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v) : null; }
+  write(entries) { const now = Date.now(); this.put(Object.entries(entries).map(([k, v]) => { const old = this.sql.exec('SELECT v, t FROM kv WHERE k = ?', k).toArray()[0]; return (old ? old.v === JSON.stringify(v) : v === null) ? null : [k, v, Math.max(now, (old?.t || 0) + 1)]; }).filter(Boolean)); }
+  // The vaults, for Cardstand: their names, how many cards lie in them and whether they are for sale
+  vaults() {
+    const list = this.entries('v:%').map(([id, v]) => [id, v]), main = this.value('s:main'), ids = Core.idsOf(list), sell = Core.selling(list, main), n = {}, parts = new Map(this.entries('p:%').map(([k, v]) => [k, v]));
+    for (const [k, total] of this.entries('c:%')) for (const [id, x] of Object.entries(Core.spread(total, ids, (v) => parts.get(`${v}:${k}`)))) n[id] = (n[id] || 0) + x;
+    return [['main', [Array.isArray(main) ? main[0] : '']], ...list].map(([id, v]) => ({ id, name: v[0], cards: n[id] || 0, sell: sell.includes(id) }));
+  }
+  sell(id, on) {
+    if (id === 'main') { const m = this.value('s:main'); this.write({ 's:main': [Array.isArray(m) ? m[0] : '', on ? 1 : 0] }); } else { const v = this.value('v:' + id); if (!v) return false; const main = this.value('s:main'), was = this.vaults()[0].sell; this.write({ ['v:' + id]: [v[0], on ? 1 : 0, v[2] || 0], ...(!Array.isArray(main) || main[1] == null ? { 's:main': [Array.isArray(main) ? main[0] : '', was ? 1 : 0] } : {}) }); }
+    return true;
+  }
+  // The cards that may be sold: only those in the vaults chosen for that
+  cards() {
+    const list = this.entries('v:%').map(([id, v]) => [id, v]), all = this.entries('c:%'); if (!list.length && this.value('s:main')?.[1] !== 0) return all;
+    const ids = Core.idsOf(list), sell = Core.selling(list, this.value('s:main')), parts = new Map(this.entries('p:%').map(([k, v]) => [k, v]));
+    return all.map(([k, total, t]) => { const s = Core.spread(total, ids, (v) => parts.get(`${v}:${k}`)); return [k, sell.reduce((n, id) => n + s[id], 0), t]; }).filter((x) => x[1]);
+  }
+  // Sold: out of the vaults that sell. A negative number puts it back where it came from
   take(key, n) {
-    const k = 'c:' + key, old = this.sql.exec('SELECT v, t FROM kv WHERE k = ?', k).toArray()[0], had = old ? +JSON.parse(old.v) || 0 : 0, left = Math.max(0, Math.min(999, had - n));
-    if (left !== had) this.put([[k, left || null, Math.max(Date.now(), (old?.t || 0) + 1)]]);
-    return left;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS sold (n INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, vault TEXT NOT NULL)');
+    const list = this.entries('v:%').map(([id, v]) => [id, v]), ids = Core.idsOf(list), sell = Core.selling(list, this.value('s:main')), at = Core.spreadOf((k) => this.value(k), ids, key), was = { ...at };
+    for (let i = 0; i < Math.min(999, Math.abs(n)); i++) {
+      if (n > 0) { const id = sell.find((x) => at[x] > 0); if (!id) break; at[id]--; this.sql.exec('INSERT INTO sold (k, vault) VALUES (?, ?)', key, id); }
+      else { const last = this.sql.exec('SELECT n, vault FROM sold WHERE k = ? ORDER BY n DESC LIMIT 1', key).toArray()[0]; if (last) this.sql.exec('DELETE FROM sold WHERE n = ?', last.n); const id = last && last.vault in at ? last.vault : sell[0] || 'main'; at[id]++; }
+    }
+    if (JSON.stringify(was) !== JSON.stringify(at)) this.write(Core.lay(ids, key, at));
+    return sell.reduce((x, id) => x + at[id], 0);
   }
   last() { return this.sql.exec('SELECT COALESCE(MAX(n), 0) AS n FROM kv').one().n; }
   everything() { return this.sql.exec('SELECT k, v, t FROM kv').toArray().map((r) => [r.k, JSON.parse(r.v), r.t]); }
@@ -250,7 +276,7 @@ export class Binder extends DurableObject {
   devices(gone) { return this.ctx.getWebSockets().filter((w) => w !== gone && w.readyState === 1).length; }
   async close(wipe) {
     for (const ws of this.ctx.getWebSockets()) try { ws.close(4001, 'moved'); } catch { /* gone */ }
-    if (wipe) this.sql.exec('DELETE FROM kv');
+    if (wipe) this.sql.exec('DELETE FROM kv; DROP TABLE IF EXISTS sold;');
   }
   async fetch(request) {
     const [client, server] = Object.values(new WebSocketPair());

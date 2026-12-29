@@ -52,7 +52,7 @@ async function api(request, env, url) {
 
   const same = request.headers.get('origin') === url.origin; let me = await session(request, env);
   if (path === 'GET /api/me') { me = me && await current(env, me); return reply({ account: !!me, google: false, ready: false, slug: me?.slug }); }
-  if (path === 'GET /api/collection') { me = me && await current(env, me); if (!me) throw new Refused(401, 'signed-out'); return reply({ items: await env.BINDERFUL.collection(me.account) }); }
+  if (path === 'GET /api/collection') { me = me && await current(env, me); if (!me) throw new Refused(401, 'signed-out'); const [items, vaults] = await Promise.all([env.BINDERFUL.collection(me.account), env.BINDERFUL.vaults(me.account)]); return reply({ items, vaults }); }
   if (path === 'GET /api/live') {
     if (!same || request.headers.get('upgrade') !== 'websocket') throw new Refused(400, 'bad-request'); if (!me) throw new Refused(401, 'signed-out');
     const to = new Request('https://stand/live', request); to.headers.set('x-tag', (await hash('tag:' + me.id)).slice(0, 12)); return box(env, me.id).fetch(to);
@@ -81,6 +81,11 @@ async function api(request, env, url) {
   if (path === 'POST /api/sold') {
     if (!Logic.KEY.test('i:' + body.key) || !Number.isInteger(body.n) || !body.n || Math.abs(body.n) > 99) throw new Refused(400, 'bad-request');
     me = await current(env, me); if (!me) throw new Refused(401, 'signed-out'); return reply({ left: await env.BINDERFUL.take(me.account, body.key, body.n) });
+  }
+  // Which vaults of Binderful are for sale here: the same choice as in Binderful itself
+  if (path === 'POST /api/vault') {
+    if (!/^(main|[a-z0-9]{6})$/.test(body.id) || typeof body.sell !== 'boolean') throw new Refused(400, 'bad-request');
+    me = await current(env, me); if (!me) throw new Refused(401, 'signed-out'); if (!(await env.BINDERFUL.sell(me.account, body.id, body.sell))) throw new Refused(404, 'no-vault'); return reply({ ok: true });
   }
   if (path === 'POST /api/photo/delete') { if (Logic.goodPhoto(body.id)) await box(env, me.id).dropPhoto(body.id); return reply({ ok: true }); }
   if (path === 'POST /api/logout') { await env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.hash).run(); return reply({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }

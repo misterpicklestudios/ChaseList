@@ -49,7 +49,7 @@ try:
                 if p.evaluate(js): return
                 p.wait_for_timeout(100)
             raise AssertionError('never: ' + js)
-        pc.goto(URL); expect(pc.get_by_text('Your cards deserve a binder')).to_be_visible(); shot(pc, 'pc-empty'); ph.goto(URL); shot(ph, 'phone-empty'); fits(ph, 'empty')
+        pc.goto(URL); ph.add_init_script("localStorage['binderful.lang'] ??= '\"nl\"'"); expect(pc.get_by_text('Your cards deserve a binder')).to_be_visible(); shot(pc, 'pc-empty'); ph.goto(URL); shot(ph, 'phone-empty'); fits(ph, 'empty')
         pc.get_by_role('link', name='Pick a set').click(); expect(pc.locator('.settile')).to_have_count(2); shot(pc, 'pc-sets'); pc.get_by_placeholder('Find a set').fill('151'); pc.locator('.settile').click()
         expect(pc.locator('.pocket.out')).to_have_count(9); fits(pc, 'binder')
         # ticking, undo and quantity
@@ -134,6 +134,25 @@ try:
         # complete a set
         pc.get_by_role('button', name='Fill by number').click(); pc.get_by_placeholder('1-9, 12').fill('1-95'); pc.get_by_role('button', name='Put them in').click(); expect(pc.locator('.won')).to_contain_text('Complete'); pc.wait_for_timeout(500); pc.screenshot(path=str(out / 'pc-complete.png'))
         pc.goto(URL + '#/'); shot(pc, 'pc-shelf'); fits(pc, 'shelf')
+        # vaults: apart, but never one copy in two places
+        total = lambda p: p.evaluate("Store.all('c:').reduce((n, x) => n + x[1], 0)"); had = total(pc); vault = lambda p, n: p.locator('.vtabs button', has_text=re.compile(f'^{n}$'))
+        pc.goto(URL + '#/vault'); pc.locator('.plusv').click(); pc.get_by_placeholder('For example Work').fill('Work'); pc.get_by_label('Cardstand may sell these cards').check(); shot(pc, 'vault-new'); pc.get_by_role('button', name='Make the vault').click(); expect(pc.locator('.vtabs button')).to_have_text(['All cards', 'My cards', 'Work'])
+        vault(pc, 'Work').click(); expect(pc.get_by_text('Work is empty')).to_be_visible(); shot(pc, 'vault-empty'); pc.get_by_role('button', name='Move cards here').click(); expect(pc.locator('.pickable').first).to_be_visible(); expect(pc.get_by_label('Move to')).to_have_value(pc.evaluate("Store.all('v:')[0][0]"))
+        for i in (0, 1, 2): pc.locator('.pickable .facebtn').nth(i).click()
+        expect(pc.locator('.tray p')).to_have_text('3 selected'); shot(pc, 'vault-pick'); pc.locator('.tray').get_by_role('button', name='Move', exact=True).click(); expect(pc.locator('#toast')).to_contain_text('3 cards moved to Work'); assert total(pc) == had
+        vault(pc, 'Work').click(); expect(pc.locator('.vcard')).to_have_count(3); shot(pc, 'vault-work'); expect(vault(ph, 'Work')).to_have_count(1, timeout=8000)
+        # the same set in both, each with its own cards
+        pc.goto(URL + '#/'); expect(pc.locator('.spot')).to_have_count(1); shot(pc, 'shelf-work'); pc.locator('.spot a').first.click(); expect(pc.get_by_role('tab').first).to_contain_text('3/95'); vault(pc, 'My cards').click(); expect(pc.get_by_role('tab').first).not_to_contain_text('95/95')
+        # a second copy can go either way
+        k = pc.evaluate("Store.all('p:')[0][0].slice(7)"); pc.evaluate(f"Store.set({{'c:{k}': 2}})"); pc.goto(URL + '#/vault'); vault(pc, 'All cards').click(); pc.locator(f'[data-k="{k}"]').click(); expect(pc.locator('.lies').first).to_contain_text('My cards 1Work 1'); shot(pc, 'vault-card'); pc.get_by_role('button', name='Spread').first.click(); shot(pc, 'vault-spread')
+        sp = pc.locator('.spreadask'); expect(sp.locator('output')).to_have_text(['1', '1']); sp.get_by_role('button', name='One more: Work').click(); expect(sp.locator('output')).to_have_text(['0', '2']); expect(sp.get_by_role('button', name='One more: Work')).to_be_disabled(); sp.get_by_role('button', name='One less: Work').click(); expect(sp.locator('output')).to_have_text(['1', '1']); pc.keyboard.press('Escape'); pc.keyboard.press('Escape')
+        pc.get_by_role('button', name='Sell cards').click(); expect(pc.locator('.sellfrom input')).to_have_count(2); expect(pc.locator('.sellfrom input').nth(0)).not_to_be_checked(); expect(pc.locator('.sellfrom input').nth(1)).to_be_checked(); shot(pc, 'vault-sell'); pc.keyboard.press('Escape')
+        # a set off the shelf: asks first, only in this vault, and can come back
+        had = total(pc); pc.goto(URL + '#/'); vault(pc, 'Work').click(); pc.get_by_role('button', name='Edit shelf').click(); shot(pc, 'shelf-edit'); pc.get_by_role('button', name=re.compile('^Delete set')).click(); expect(pc.locator('dialog')).to_contain_text('Your other vaults stay'); shot(pc, 'shelf-ask'); pc.get_by_role('button', name='Cancel').click(); assert total(pc) == had
+        pc.get_by_role('button', name=re.compile('^Delete set')).click(); pc.get_by_role('button', name=re.compile('^Yes, delete')).click(); expect(pc.get_by_text('Work is empty')).to_be_visible(); assert total(pc) == had - 3; pc.get_by_role('button', name='Undo').click(); expect(pc.locator('.spot')).to_have_count(1); assert total(pc) == had
+        ph.goto(URL + '#/vault'); shot(ph, 'phone-vaults'); fits(ph, 'vaults'); ph.get_by_role('button', name='Kaarten kiezen').tap(); ph.locator('.pickable .facebtn').first.tap(); shot(ph, 'phone-pick'); fits(ph, 'pick'); ph.goto(URL + '#/'); ph.get_by_role('button', name='Kast aanpassen').tap(); shot(ph, 'phone-edit'); fits(ph, 'edit')
+        # a vault that goes away gives its cards back
+        vault(pc, 'Work').click(); pc.get_by_role('button', name='Change this vault').click(); pc.get_by_role('button', name='Delete this vault').click(); pc.locator('dialog.ask').last.get_by_role('button', name='Delete this vault').click(); expect(pc.locator('.vtabs button')).to_have_count(0); assert total(pc) == had; pc.goto(URL + '#/')
         # signing out empties this device only, a reload keeps the rest
         ph.goto(URL + '#/you'); ph.get_by_role('button', name='Log hier uit').click(); ph.locator('dialog').get_by_role('button', name='Log hier uit').click(); ph.goto(URL + '#/'); expect(ph.get_by_text('Je kaarten verdienen een map')).to_be_visible(); pc.reload(); expect(pc.locator('.binder')).to_have_count(3)
         b.close()

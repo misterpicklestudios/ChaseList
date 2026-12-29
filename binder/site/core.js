@@ -123,15 +123,41 @@
   }
 
   // ---- syncing ----
-  // Everything is one list of key -> [value, time]. c:<card>|<version> = how many, b:<set> = a binder on the shelf, s:<name> = a setting, w:<day> = value that day
-  const KEY = /^(c:[A-Za-z0-9.!?-]{1,40}\|[a-z0-9._-]{1,120}|b:[A-Za-z0-9.-]{1,24}|s:[a-z]{1,20}|w:\d{4}-\d\d-\d\d|x:[A-Za-z0-9.-]{1,24}\|[A-Za-z0-9.!?-]{1,40})$/;
+  // Everything is one list of key -> [value, time]. c:<card>|<version> = how many, b:<set> = a binder on the shelf, s:<name> = a setting, w:<day> = value that day, v:<vault> = [name, for sale, colour], p:<vault>:<card>|<version> = how many of them lie in that vault, q:<vault>:<set> = a binder on the shelf of that vault
+  const KEY = /^(c:[A-Za-z0-9.!?-]{1,40}\|[a-z0-9._-]{1,120}|b:[A-Za-z0-9.-]{1,24}|s:[a-z]{1,20}|w:\d{4}-\d\d-\d\d|v:[a-z0-9]{6}|p:[a-z0-9]{6}:[A-Za-z0-9.!?-]{1,40}\|[a-z0-9._-]{1,120}|q:[a-z0-9]{6}:[A-Za-z0-9.-]{1,24}|x:[A-Za-z0-9.-]{1,24}\|[A-Za-z0-9.!?-]{1,40})$/;
   const goodEntry = (e) => Array.isArray(e) && typeof e[0] === 'string' && KEY.test(e[0]) && Number.isSafeInteger(e[2]) && e[2] > 0 && (e[1] === null || JSON.stringify(e[1])?.length <= 200);
+  // ---- vaults ----
+  // c: always counts every copy you own. A vault says how many of those copies lie in it, and what no vault claims lies in the main one.
+  // So a copy is never in two places, also when two devices moved the same card at the same moment
+  function spread(total, ids, part) {
+    let left = total; const out = {};
+    for (const id of ids) { const n = Math.min(left, Math.max(0, part(id) | 0)); out[id] = n; left -= n; }
+    out.main = left; return out;
+  }
+  const idsOf = (vaults) => vaults.map(([id]) => id).sort();
+  const spreadOf = (get, ids, key) => spread(get('c:' + key) || 0, ids, (id) => get(`p:${id}:${key}`));
+  // What to write down so that the copies of a card lie like this: { main: 1, abc123: 2 }
+  function lay(ids, key, want) {
+    const out = {}; let total = 0, room = 999; for (const id of ['main', ...ids]) { const n = Math.min(room, Math.max(0, want[id] | 0)); room -= n; total += n; if (id !== 'main') out[`p:${id}:${key}`] = n || null; }
+    out['c:' + key] = total || null; return out;
+  }
+  // Moves copies to another vault. from: a vault, or '' for wherever they are (the main one first)
+  function move(now, from, to, n) {
+    const want = { ...now }; let left = n;
+    for (const id of from ? [from] : ['main', ...Object.keys(now).filter((x) => x !== 'main')]) { if (id === to) continue; const k = Math.min(left, want[id] || 0); want[id] -= k; want[to] = (want[to] || 0) + k; left -= k; }
+    return want;
+  }
+  // Which vaults Cardstand may sell from. Never chosen for the main one: then it only sells while no other vault does
+  function selling(vaults, main) {
+    const out = vaults.filter(([, v]) => v[1]).map(([id]) => id); if (Array.isArray(main) && main[1] !== null && main[1] !== undefined ? main[1] : !out.length) out.unshift('main'); return out;
+  }
+
   // Last change wins; for the same moment the bigger value, so that all devices choose the same
   const newer = (value, time, old) => !old || time > old[1] || (time === old[1] && JSON.stringify(value) > JSON.stringify(old[0]));
 
   const toCsv = (rows) => rows.map((r) => r.map((x) => { let s = String(x ?? ''); if (/^[=+@-]/.test(s) && isNaN(s)) s = "'" + s; return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
 
   const VERSION = 'dev';
-  const Core = { VERSION, setIdOf, bare, isReal, versions, pockets, count, countAny, inPocket, shown, price, progress, percent, trim, byNumber, goodEntry, newer, toCsv, KEY };
+  const Core = { VERSION, setIdOf, bare, isReal, versions, pockets, count, countAny, inPocket, shown, price, progress, percent, trim, byNumber, goodEntry, newer, toCsv, KEY, spread, spreadOf, idsOf, lay, move, selling };
   if (typeof module !== 'undefined') module.exports = Core; else root.Core = Core;
 })(globalThis);
