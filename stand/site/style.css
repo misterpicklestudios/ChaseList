@@ -73,3 +73,4 @@ footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line
 .code { display: flex; gap: .5rem; width: 100%; } .code input { flex: 1; min-width: 0; } .made { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; } .made code { background: var(--sky); padding: .5rem .7rem; border-radius: 8px; overflow-wrap: anywhere; user-select: all; }
 dialog.premium[open] { width: 31rem; display: grid; gap: 1rem; } dialog.premium h2 { padding-right: 2.5rem; } .cost { max-width: 34rem; }
 @media (max-width: 800px) { .premium.page { grid-template-columns: 1fr; } }
+.plans i { font: 400 1rem 'Barlow', sans-serif; white-space: nowrap; }

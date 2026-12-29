@@ -78,8 +78,8 @@
   }
   // What it costs, what you get, and where to put a code. The same in the window and on a locked page
   function deal(done) {
-    let year = true; const price = h('div', { class: 'plans', role: 'radiogroup', 'aria-label': 'Pickle Premium' }), plan = (y, name, cost, small) => h('label', {}, h('input', { type: 'radio', name: 'plan' + (done ? '1' : '0'), checked: year === y, onchange: () => { year = y; } }), h('span', {}, name, h('b', {}, cost), h('small', {}, small)));
-    put(price, plan(true, T.pYear, money(39.99), T.pYearP(money(39.99 / 12))), plan(false, T.pMonth, money(4.99), T.pMonthP));
+    let year = true; const price = h('div', { class: 'plans', role: 'radiogroup', 'aria-label': 'Pickle Premium' }), plan = (y, name, cost, small) => h('label', {}, h('input', { type: 'radio', name: 'plan' + (done ? '1' : '0'), checked: year === y, onchange: () => { year = y; } }), h('span', {}, name, h('b', {}, cost, h('i', {}, ' ' + T.pVat)), h('small', {}, small)));
+    put(price, plan(true, T.pYear, money(39.99), T.pWith(money(48.38))), plan(false, T.pMonth, money(4.99), T.pWith(money(6.03))));
     return [price, buyAt ? h('button', { type: 'button', class: 'main big', onclick: () => { const u = new URL(buyAt); u.searchParams.set('wanted', 'true'); u.searchParams.set(year ? 'yearly' : 'monthly', 'true'); window.open(u, '_blank', 'noopener'); } }, T.pBuy) : h('p', { class: 'soon' }, T.pSoon), h('p', { class: 'hint' }, T.pPay), h('b', { class: 'have' }, T.pHave), codeForm(done)];
   }
   const gets = () => h('ul', { class: 'gets' }, T.pGets.map((t) => h('li', {}, t)));
