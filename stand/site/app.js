@@ -4,7 +4,7 @@
   const BINDERFUL = 'https://binderful.misterpicklesstudios.workers.dev/', CHASE = 'https://chaselist.misterpicklesstudios.workers.dev/';
   let T = Kit.T, S = Logic.settings([]), items = [], own = [], sets = new Map(), rate = null, slug = ls.get('slug', ''), screen = null, busy = [0, 0], first = true;
   // Pickle Premium: the server decides, this only remembers it so the right page is there at once
-  let P = ls.get('premium', { on: false }), buyAt = '';
+  let P = ls.get('premium', { on: false }), buyAt = ls.get('buy', '');
 
   // ---- the numbers behind everything ----
   const readSettings = () => { S = Logic.settings(Store.all('s:')); };
@@ -70,7 +70,7 @@
   }
   const foot = () => h('footer', {}, h('img', { src: '/pickle.svg', width: 34, height: 30, alt: '' }), h('p', {}, h('a', { href: 'https://misterpicklestudios.github.io/PicklePortfolio/' }, T.by)), h('small', {}, T.legal));
   // ---- Pickle Premium ----
-  function setPremium(m) { const was = P.on; P = m.premium || { on: false }; buyAt = /^https:\/\//.test(m.buy || '') ? m.buy : ''; ls.set('premium', P); return was !== P.on; }
+  function setPremium(m) { const was = P.on + buyAt; P = m.premium || { on: false }; buyAt = /^https:\/\//.test(m.buy || '') ? m.buy : ''; ls.set('premium', P); ls.set('buy', buyAt); return was !== P.on + buyAt; }
   const lapsed = (e) => { if (e?.status !== 402) return false; P = { on: false }; ls.set('premium', P); route(); offer(); return true; };
   function codeForm(done) {
     const inp = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, maxlength: 80, 'aria-label': T.pCode, placeholder: T.pCode }), b = h('button', { class: '' }, T.pCodeB);
@@ -225,7 +225,7 @@
       h('ul', { class: 'ads' }, list.map((l) => h('li', {}, l.photo ? h('img', { class: 'face', src: photoUrl(l.photo), alt: '' }) : ((y) => (y ? face(as(y.c, l.lang, late)) : h('span')))(items.find((x) => x.k === l.key)), h('span', {}, h('b', {}, l.title), h('small', {}, [l.lot ? T.lotOf(l.n) : l.pick ? T.pickOf(l.pick.length) : l.qty > 1 ? `${l.qty} ×` : '', Logic.AD[Kit.lang].langs[l.lang], l.cond].filter(Boolean).join(' · ')), h('span', { class: 'row' }, h('button', { type: 'button', class: 'lnk', onclick: () => copy(l.title) }, T.copyT), h('button', { type: 'button', class: 'lnk', onclick: () => copy(plain(l.text) + (l.pick ? '\n' + l.pick.map(([n, p, q]) => `${n}: ${money(p)} (${q})`).join('\n') : '')) }, T.copyX))), h('b', { class: 'tag' }, l.pick && l.pick.some((y) => y[1] !== l.price) ? T.from(money(l.price)) : money(l.price))))));
     };
     const plain = (t) => { const d = new DOMParser().parseFromString(t, 'text/html'); return [...d.querySelectorAll('p, li')].map((e) => (e.tagName === 'LI' ? '• ' : '') + e.textContent).join('\n'); };
-    if (!P.on) { frame('ebay', locked(T.eT, T.pEbay(order().filter(([, st]) => st.qty && st.price).length)), foot()); screen = {}; return; }
+    if (!P.on) { const n = () => T.pEbay(order().filter(([, st]) => st.qty && st.price).length); frame('ebay', locked(T.eT, n()), foot()); const t = $app.querySelector('.why h2'), say = () => { t.textContent = n(); }; screen = { data: say, change: say }; return; }
     frame('ebay', h('h1', {}, T.eT), body, foot()); screen = { draw, data: calmly(draw), change: calmly(draw), late: calmly(draw) }; draw();
   }
 

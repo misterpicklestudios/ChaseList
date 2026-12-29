@@ -23,7 +23,7 @@ try:
         assert 'Special' not in pc.locator('.item').first.inner_text(); first = pc.locator('.item').first; expect(first.locator('.price input')).to_have_value('136,50')
         # without Premium: look, but not sell. The window and a page that is closed
         for a in ('market', 'shop', 'more', 'ebay'): pc.goto(URL + '#/' + a); pc.wait_for_timeout(300); assert not re.search('undefined|NaN|\\[object', pc.inner_text('main')), a; fits(pc, a); a == 'more' or expect(pc.locator('.premium.page')).to_be_visible()
-        expect(pc.locator('.premium.page')).to_contain_text('39,99'); expect(pc.locator('.premium.page')).to_contain_text('16 verschillende'); shot(pc, 'pc-locked'); fits(pc, 'locked'); pc.locator('.plans label').nth(1).click()
+        pc.reload(); expect(pc.locator('.premium.page')).to_contain_text('39,99'); expect(pc.locator('.premium.page')).to_contain_text('16 verschillende', timeout=15000); shot(pc, 'pc-locked'); fits(pc, 'locked'); pc.locator('.plans label').nth(1).click()
         with cp.expect_page() as pop: pc.get_by_role('button', name='Neem Pickle Premium').click()
         assert 'monthly=true' in pop.value.url or pop.value.url in ('about:blank', 'chrome-error://chromewebdata/'), pop.value.url; pop.value.close()
         pc.goto(URL + '#/'); first.locator('.what').click(); pc.get_by_role('button', name='Verkocht', exact=True).click(); expect(pc.locator('dialog.premium')).to_be_visible(); shot(pc, 'pc-premium'); d = pc.locator('dialog.premium')
