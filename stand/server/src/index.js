@@ -1,8 +1,9 @@
 import { Binder } from '../../../binder/server/src/index.js';
 import Logic from '../../site/logic.js';
+import Ads from '../../ads.js';
+import { Refused, redeem, gift, premium, moved } from './premium.js';
 
 const ABC = '23456789abcdefghjkmnpqrstuvwxyz2', MAX_PHOTOS = 6000, MAX_BYTES = 900000;
-class Refused extends Error { constructor(status, why) { super(why); this.status = status; } }
 const reply = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'cache-control': 'no-store', ...headers } });
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const random = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => ABC[b % 32]).join('');
@@ -21,7 +22,7 @@ async function remove(env, me) {
 // The collection may have moved into another account (signing in with Google), or be gone
 async function current(env, me) {
   const now = await env.BINDERFUL.who(me.account); if (now === me.account) return me;
-  if (!now) { await remove(env, me); return null; }
+  if (!now) { await remove(env, me); return null; } await moved(env, me.account, now);
   const other = await env.DB.prepare('SELECT id, account, slug FROM stands WHERE account = ?').bind(now).first();
   if (!other) { await env.DB.prepare('UPDATE stands SET account = ? WHERE id = ?').bind(now, me.id).run(); return { ...me, account: now }; }
   const from = box(env, me.id), to = box(env, other.id), items = await from.everything();
@@ -43,7 +44,7 @@ async function api(request, env, url) {
   // The shop page: what is for sale and nothing else of the collection
   const shop = path.match(/^GET \/api\/shop\/([a-z2-9]{10})$/);
   if (shop) {
-    let s = await env.DB.prepare('SELECT id, account, slug FROM stands WHERE slug = ?').bind(shop[1]).first(); if (s) s = await current(env, s); if (!s) throw new Refused(404, 'no-shop');
+    let s = await env.DB.prepare('SELECT id, account, slug FROM stands WHERE slug = ?').bind(shop[1]).first(); if (s) s = await current(env, s); if (!s || !(await premium(env, s.account)).on) throw new Refused(404, 'no-shop');
     const items = await box(env, s.id).everything(), set = Logic.settings(items.filter((e) => e[0].startsWith('s:')).map((e) => [e[0].slice(2), e[1]])); if (!set.shop) throw new Refused(404, 'no-shop');
     const mine = new Map(items.filter((e) => e[0].startsWith('i:') && e[1]).map((e) => [e[0].slice(2), e[1]])), out = [];
     for (const [key, own, t] of await env.BINDERFUL.collection(s.account)) for (const [k, h, o, keep] of Logic.piles(key, own, mine.get(key), set)) { const q = Logic.forSale(h, o, set, keep); if (q) out.push([k, q, { p: o?.p, c: Logic.condOf(o, set), l: Logic.langOf(k, o, set), n: o?.n, ph: o?.ph }, t]); }
@@ -51,7 +52,7 @@ async function api(request, env, url) {
   }
 
   const same = request.headers.get('origin') === url.origin; let me = await session(request, env);
-  if (path === 'GET /api/me') { me = me && await current(env, me); return reply({ account: !!me, google: false, ready: false, slug: me?.slug }); }
+  if (path === 'GET /api/me') { me = me && await current(env, me); return reply({ account: !!me, google: false, ready: false, slug: me?.slug, premium: me ? await premium(env, me.account) : { on: false }, buy: env.GUMROAD_PRODUCT ? env.GUMROAD_URL : '' }); }
   if (path === 'GET /api/collection') { me = me && await current(env, me); if (!me) throw new Refused(401, 'signed-out'); const [items, vaults] = await Promise.all([env.BINDERFUL.collection(me.account), env.BINDERFUL.vaults(me.account)]); return reply({ items, vaults }); }
   if (path === 'GET /api/live') {
     if (!same || request.headers.get('upgrade') !== 'websocket') throw new Refused(400, 'bad-request'); if (!me) throw new Refused(401, 'signed-out');
@@ -62,9 +63,15 @@ async function api(request, env, url) {
     if (!me) throw new Refused(401, 'signed-out'); const m = await request.text().then((t) => (t.length > 3e6 ? null : JSON.parse(t))).catch(() => null);
     if (!m || typeof m !== 'object') throw new Refused(400, 'bad-request'); return reply(await box(env, me.id).answer(m, (await hash('tag:' + me.id)).slice(0, 12)));
   }
+  // What Pickle Premium is for
+  const paid = async () => { if (!me) throw new Refused(401, 'signed-out'); me = await current(env, me); if (!me) throw new Refused(401, 'signed-out'); if (!(await premium(env, me.account)).on) throw new Refused(402, 'premium'); };
+  if (path === 'POST /api/ads') {
+    await paid(); const m = await request.text().then((t) => (t.length > 6e6 ? null : JSON.parse(t))).catch(() => null); if (!m || !Array.isArray(m.items) || m.items.length > 20000) throw new Refused(400, 'bad-request'); return reply(makeAds(m, `${url.origin}/p/${me.slug}/`));
+  }
   await limit(env.DOOR_LIMIT);
   if (path === 'POST /api/photo') {
-    if (!me) throw new Refused(401, 'signed-out'); if (+request.headers.get('content-length') > MAX_BYTES) throw new Refused(413, 'too-big');
+    await paid();
+    if (+request.headers.get('content-length') > MAX_BYTES) throw new Refused(413, 'too-big');
     const v = await request.arrayBuffer(), b = new Uint8Array(v); if (v.byteLength > MAX_BYTES) throw new Refused(413, 'too-big'); if (b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new Refused(415, 'no-jpeg');
     const id = random(20); if (!(await box(env, me.id).addPhoto(id, v))) throw new Refused(507, 'full'); return reply({ id });
   }
@@ -80,17 +87,31 @@ async function api(request, env, url) {
   if (!me) throw new Refused(401, 'signed-out');
   if (path === 'POST /api/sold') {
     if (!Logic.KEY.test('i:' + body.key) || !Number.isInteger(body.n) || !body.n || Math.abs(body.n) > 99) throw new Refused(400, 'bad-request');
-    me = await current(env, me); if (!me) throw new Refused(401, 'signed-out'); return reply({ left: await env.BINDERFUL.take(me.account, body.key, body.n) });
+    // Taking a sale back always works
+    if (body.n > 0) await paid(); else me = await current(env, me); if (!me) throw new Refused(401, 'signed-out'); return reply({ left: await env.BINDERFUL.take(me.account, body.key, body.n) });
   }
   // Which vaults of Binderful are for sale here: the same choice as in Binderful itself
   if (path === 'POST /api/vault') {
     if (!/^(main|[a-z0-9]{6})$/.test(body.id) || typeof body.sell !== 'boolean') throw new Refused(400, 'bad-request');
     me = await current(env, me); if (!me) throw new Refused(401, 'signed-out'); if (!(await env.BINDERFUL.sell(me.account, body.id, body.sell))) throw new Refused(404, 'no-vault'); return reply({ ok: true });
   }
+  if (path === 'POST /api/premium') { me = await current(env, me); if (!me) throw new Refused(401, 'signed-out'); await redeem(env, me.account, body.code); return reply({ premium: await premium(env, me.account), buy: env.GUMROAD_PRODUCT ? env.GUMROAD_URL : '' }); }
+  if (path === 'POST /api/premium/gift') { me = await current(env, me); if (!me || (await premium(env, me.account)).kind !== 'owner') throw new Refused(403, 'not-yours'); return reply({ code: await gift(env, body.days) }); }
   if (path === 'POST /api/photo/delete') { if (Logic.goodPhoto(body.id)) await box(env, me.id).dropPhoto(body.id); return reply({ ok: true }); }
   if (path === 'POST /api/logout') { await env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.hash).run(); return reply({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
   if (path === 'POST /api/delete') { await remove(env, me); return reply({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
   throw new Refused(404, 'not-found');
+}
+
+// The ads for these cards, and the file that puts them on eBay
+const word = (x, n) => String(x ?? '').slice(0, n), LANG = new Set(Logic.LANGS), COND = new Set(Logic.CONDS);
+function makeAds(m, photos) {
+  const s = Logic.settings(Object.entries(m.settings || {})), n = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1e6, x)) : 0);
+  const items = m.items.filter((x) => x && typeof x === 'object' && LANG.has(x.lang) && COND.has(x.cond)).map((x) => ({ key: word(x.key, 200), name: word(x.name, 120), local: word(x.local, 120), note: word(x.note, 160), vital: !!x.vital, no: word(x.no, 20), set: word(x.set, 90), setId: word(x.setId, 40), version: word(x.version, 160), rarity: word(x.rarity, 60), lang: x.lang, cond: x.cond, qty: Math.floor(n(x.qty)), price: n(x.price), photos: (Array.isArray(x.photos) ? x.photos : []).filter(Logic.goodPhoto).slice(0, 6) }));
+  const all = Ads.listings(items, s); all.sort((a, b) => b.total / (b.pick ? b.qty : 1) - a.total / (a.pick ? a.qty : 1)); const list = m.take > 0 ? all.slice(0, m.take) : all, f = Ads.ebayFile(list, { site: word(m.site, 4), template: typeof m.template === 'string' ? m.template.slice(0, 60000) : null, photo: (id) => `${photos}${id}.jpg` });
+  const net = list.reduce((a, l) => a + (l.pick ? l.total * 0.8858 - l.qty * 0.05 : (l.price - Logic.fees(l.price)) * l.qty), 0);
+  return { many: all.length, count: list.length, wait: all.wait, left: all.left, total: Logic.cents(list.reduce((a, l) => a + l.total, 0)), net: Logic.cents(Math.max(0, net)), bare: list.filter((l) => !l.of && !l.photos.length).length, raised: list.filter((l) => !l.of && l.x.price < l.price).length, picks: list.filter((l) => l.pick).length, file: f && { text: f.text, skipped: f.skipped },
+    ads: list.slice(0, 150).map((l) => ({ title: l.title, text: l.text, price: l.price, qty: l.qty, cond: l.cond, lang: l.x.lang, key: l.x.key, photo: l.photos[0], n: l.n, lot: !!l.lot, pick: l.pick?.map((y) => [y.name, y.price, y.qty]) })), on: list.filter((l) => !(l.pick && f?.skipped)).map((l) => (l.of || [l.x]).map((y) => [y.key, y.qty])) };
 }
 
 export default {

@@ -62,3 +62,14 @@ footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line
 
 .src:empty { display: none; } .floor.from { border-left-color: #2c6e9b; } .from button small { opacity: .75; font-weight: 400; }
 .from button[aria-pressed=true] small { color: inherit; }
+/* Pickle Premium */
+.mark { justify-self: start; font: 800 italic 1rem/1 'Barlow Condensed', sans-serif; letter-spacing: .02em; background: var(--green); color: #fff; padding: .4rem .7rem; border-radius: 6px; }
+.premium.page { background: var(--paper); border-radius: 14px; padding: clamp(1.2rem, 3vw, 2.2rem); display: grid; grid-template-columns: 1fr minmax(0, 27rem); gap: 1.5rem clamp(1.5rem, 5vw, 4rem); align-items: start; }
+.premium .why, .premium .deal { display: grid; gap: 1rem; justify-items: start; min-width: 0; } .premium.page h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); line-height: 1.05; text-wrap: balance; }
+.gets { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; } .gets li { padding-left: 1.7rem; position: relative; } .gets li::before { content: '✓'; position: absolute; left: 0; color: var(--green); font-weight: 600; }
+.plans { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; width: 100%; } .plans label { cursor: pointer; display: grid; } .plans input { position: absolute; opacity: 0; } .plans span { display: grid; gap: .15rem; padding: .8rem .9rem; border: 2px solid var(--line); border-radius: 12px; align-content: start; } .plans b { font: 700 1.7rem/1.1 'Barlow Condensed', sans-serif; } .plans small { color: var(--dim); }
+.plans input:checked + span { border-color: var(--green); background: #eef7f1; } .plans input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+.premium .big { width: 100%; } .premium .soon { background: var(--sky); padding: .8rem 1rem; border-radius: 10px; width: 100%; }
+.code { display: flex; gap: .5rem; width: 100%; } .code input { flex: 1; min-width: 0; } .made { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; } .made code { background: var(--sky); padding: .5rem .7rem; border-radius: 8px; overflow-wrap: anywhere; user-select: all; }
+dialog.premium[open] { width: 31rem; display: grid; gap: 1rem; } dialog.premium h2 { padding-right: 2.5rem; } .cost { max-width: 34rem; }
+@media (max-width: 800px) { .premium.page { grid-template-columns: 1fr; } }
