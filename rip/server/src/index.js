@@ -73,6 +73,7 @@ async function api(request, env, url) {
   // ---- the saved game. One device plays at a time: the last one that opened the game
   const device = /^[a-z0-9]{8,24}$/.test(body.device || '') ? body.device : '', good = (d) => typeof d === 'string' && /^RIP1\.[A-Za-z0-9+/=]+$/.test(d) && d.length < MAX_SAVE, meta = body.meta && typeof body.meta === 'object' && JSON.stringify(body.meta).length < 500 ? body.meta : {};
   if (path === 'POST /v1/claim') { if (!device) throw new Refused(400, 'bad-request'); return { ...(await save(env, me.id).claim(device, body.rev)), me: await about(env, me) }; }
+  if (path === 'POST /v1/holds') return { ok: await save(env, me.id).holds(device) };
   if (path === 'POST /v1/save') { if (!device || !good(body.data)) throw new Refused(400, 'bad-request'); const r = await save(env, me.id).put(device, body.base, body.data, meta); if (r.no) throw new Refused(409, r.no); return r; }
   if (path === 'POST /v1/keep') { if (!good(body.data)) throw new Refused(400, 'bad-request'); await save(env, me.id).keep(body.data, meta); return { ok: true }; }
   if (path === 'POST /v1/saves') return { saves: await save(env, me.id).list() };
@@ -113,10 +114,12 @@ export class Save extends DurableObject {
   now() { return this.sql.exec('SELECT rev, t, meta, data FROM cur').toArray()[0]; }
   claim(device, rev) { this.sql.exec('INSERT INTO holder (id, device) VALUES (1, ?1) ON CONFLICT DO UPDATE SET device = ?1', device); const c = this.now(); return c ? { rev: c.rev, t: c.t, meta: JSON.parse(c.meta), data: c.rev === rev ? null : c.data } : { rev: 0 }; }
   put(device, base, data, meta) {
-    const h = this.sql.exec('SELECT device FROM holder').toArray()[0], c = this.now(); if (h && h.device !== device) return { no: 'elsewhere' }; if ((c?.rev || 0) !== base) return { no: 'newer' };
+    const h = this.sql.exec('SELECT device FROM holder').toArray()[0], c = this.now(); if (h && h.device !== device) return { no: 'elsewhere' }; // A device that holds the game may always go on: an answer that got lost on the way is no reason to stop
+    if (!h && c && c.rev !== base) return { no: 'newer' }; base = c?.rev || 0;
     const now = Date.now(), last = this.sql.exec("SELECT COALESCE(MAX(t), 0) AS t FROM old WHERE kind = 'day'").one().t; if (c && now - last > 20 * 36e5) this.store('day', c.t, c.meta, c.data);
     this.sql.exec('INSERT INTO cur (id, rev, t, meta, data) VALUES (1, ?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET rev = ?1, t = ?2, meta = ?3, data = ?4', base + 1, now, JSON.stringify(meta), data); return { rev: base + 1 };
   }
+  holds(device) { const h = this.sql.exec('SELECT device FROM holder').toArray()[0]; return !h || h.device === device; }
   store(kind, t, meta, data) { this.sql.exec('INSERT INTO old (t, kind, meta, data) VALUES (?, ?, ?, ?)', t, kind, meta, data); this.sql.exec('DELETE FROM old WHERE kind = ?1 AND n NOT IN (SELECT n FROM old WHERE kind = ?1 ORDER BY n DESC LIMIT 4)', kind); }
   keep(data, meta) { this.store('other', Date.now(), JSON.stringify(meta), data); }
   list() { return this.sql.exec('SELECT n, t, kind, meta FROM old ORDER BY t DESC').toArray().map((r) => ({ ...r, meta: JSON.parse(r.meta) })); }
