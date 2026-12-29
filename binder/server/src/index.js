@@ -1,4 +1,4 @@
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import Core from '../../site/core.js';
 import JA from '../../site/ja.js';
 
@@ -91,8 +91,18 @@ async function moveInto(env, from, into) {
     env.DB.prepare('UPDATE sessions SET account = ?2 WHERE account = ?1').bind(from, into),
     env.DB.prepare('DELETE FROM links WHERE account = ?').bind(from),
     env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(from),
+    // Cardstand knows this collection by its old number
+    env.DB.prepare('UPDATE moved SET account = ?2 WHERE account = ?1').bind(from, into),
+    env.DB.prepare('INSERT INTO moved (old, account) VALUES (?1, ?2) ON CONFLICT DO UPDATE SET account = ?2').bind(from, into),
   ]);
   await box(env, from).close(true);
+}
+
+const useCode = async (env, code) => code.length === 8 && env.DB.prepare('DELETE FROM links WHERE hash = ? AND until > ? RETURNING account').bind(await hash('link:' + code), Date.now()).first();
+// Set data as text, or null when there is no such set
+async function setData(env, id, n) {
+  if (!Core.isReal(id) || !JSON.parse(await (JA.is(id) ? japanese : allSets)(env)).some((s) => s.id === id)) throw new Refused(404, 'no-set');
+  return n === undefined ? setCards(env, id) : part(env, id, +n);
 }
 
 async function api(request, env, url) {
@@ -104,8 +114,7 @@ async function api(request, env, url) {
   if (path === 'GET /api/sets') return raw(url.searchParams.get('of') === 'ja' ? await japanese(env) : await allSets(env));
   const set = request.method === 'GET' && url.pathname.match(/^\/api\/set\/([A-Za-z0-9.-]{1,24})(?:\/(\d{1,2}))?$/);
   if (set) {
-    if (!Core.isReal(set[1]) || !JSON.parse(await (JA.is(set[1]) ? japanese : allSets)(env)).some((s) => s.id === set[1])) throw new Refused(404, 'no-set');
-    return raw(set[2] === undefined ? await setCards(env, set[1]) : await part(env, set[1], +set[2]));
+    return raw(await setData(env, set[1], set[2]));
   }
 
   const same = request.headers.get('origin') === url.origin;
@@ -153,7 +162,7 @@ async function api(request, env, url) {
   if (path === 'POST /api/join') {
     const code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     // One use: taking the code and removing it is one step
-    const row = code.length === 8 && await env.DB.prepare('DELETE FROM links WHERE hash = ? AND until > ? RETURNING account').bind(await hash('link:' + code), Date.now()).first();
+    const row = await useCode(env, code);
     if (!row) throw new Refused(422, 'bad-code');
     await moveInto(env, me?.account, row.account);
     if (me) await env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.hash).run();
@@ -165,7 +174,7 @@ async function api(request, env, url) {
     return reply({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (path === 'POST /api/delete') {
-    await env.DB.batch(['sessions', 'logins', 'links'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account = ?`).bind(me.account)).concat(env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(me.account)));
+    await env.DB.batch(['sessions', 'logins', 'links', 'moved'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE account = ?`).bind(me.account)).concat(env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(me.account)));
     await box(env, me.account).close(true);
     return reply({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
@@ -184,6 +193,23 @@ export default {
   },
 };
 
+// The door for Cardstand, the sister app that sells. Only our own Workers can reach it, never the internet
+export class Sister extends WorkerEntrypoint {
+  async claim(code) { return (await useCode(this.env, String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')))?.account || null; }
+  // The number of this collection today, or null when its owner deleted it
+  async who(account) {
+    const to = (await this.env.DB.prepare('SELECT account FROM moved WHERE old = ?').bind(account).first())?.account || account;
+    return (await this.env.DB.prepare('SELECT id FROM accounts WHERE id = ?').bind(to).first())?.id || null;
+  }
+  collection(account) { return box(this.env, account).cards(); }
+  // Sold: out of the binder, on every device at once. A negative number puts it back
+  take(account, key, n) { return box(this.env, account).take(key, n); }
+  async data(path) {
+    try { const m = path.match(/^\/api\/set\/([A-Za-z0-9.-]{1,24})(?:\/(\d{1,2}))?$/); return { v: path === '/api/sets' ? await allSets(this.env) : path === '/api/sets?of=ja' ? await japanese(this.env) : m ? await setData(this.env, m[1], m[2]) : null }; }
+    catch (e) { if (e instanceof Refused) return { status: e.status, error: e.message }; throw e; }
+  }
+}
+
 // One per account: holds the collection and tells every open device about a change at once
 export class Binder extends DurableObject {
   constructor(ctx, env) {
@@ -191,6 +217,13 @@ export class Binder extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS kv_n ON kv (n);');
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+  good(e) { return Core.goodEntry(e); }
+  cards() { return this.sql.exec("SELECT k, v, t FROM kv WHERE k LIKE 'c:%' AND v != 'null'").toArray().map((r) => [r.k.slice(2), JSON.parse(r.v), r.t]); }
+  take(key, n) {
+    const k = 'c:' + key, old = this.sql.exec('SELECT v, t FROM kv WHERE k = ?', k).toArray()[0], had = old ? +JSON.parse(old.v) || 0 : 0, left = Math.max(0, Math.min(999, had - n));
+    if (left !== had) this.put([[k, left || null, Math.max(Date.now(), (old?.t || 0) + 1)]]);
+    return left;
   }
   last() { return this.sql.exec('SELECT COALESCE(MAX(n), 0) AS n FROM kv').one().n; }
   everything() { return this.sql.exec('SELECT k, v, t FROM kv').toArray().map((r) => [r.k, JSON.parse(r.v), r.t]); }
@@ -200,7 +233,7 @@ export class Binder extends DurableObject {
     let n = this.last(), size = this.sql.exec('SELECT COUNT(*) AS c FROM kv').one().c;
     this.ctx.storage.transactionSync(() => {
       for (const e of items) {
-        if (!Core.goodEntry(e)) continue;
+        if (!this.good(e)) continue;
         const [k, v] = e, t = Math.min(e[2], now + 60000); // a clock that runs ahead must not win forever
         const old = this.sql.exec('SELECT v, t FROM kv WHERE k = ?', k).toArray()[0];
         if (old && !Core.newer(v, t, [JSON.parse(old.v), old.t])) { if (old.t !== t || old.v !== JSON.stringify(v)) fix.push([k, JSON.parse(old.v), old.t]); continue; }

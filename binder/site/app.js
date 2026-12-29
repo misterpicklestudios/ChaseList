@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { ls } = Store, $app = document.getElementById('app'), CHASE = 'https://chaselist.misterpicklesstudios.workers.dev/', LEVELS = ['set', 'master', 'grand'];
+  const { ls } = Store, $app = document.getElementById('app'), CHASE = 'https://chaselist.misterpicklesstudios.workers.dev/', STAND = 'https://cardstand.misterpicklesstudios.workers.dev/', LEVELS = ['set', 'master', 'grand'];
   let lang = ls.get('lang', (navigator.language || '').startsWith('nl') ? 'nl' : 'en'); if (!TEXT[lang]) lang = 'en';
   let T = TEXT[lang], sets = [], byId = new Map(), rate = null, screen = null;
   document.documentElement.lang = lang;
@@ -117,7 +117,7 @@
     const opt = { sort: 'new', copies: false, double: false, set: '', ...ls.get('vault', {}) }, keepOpt = () => ls.set('vault', { sort: opt.sort, copies: opt.copies }); opt.double = false; opt.set = '';
     if (!Store.all('c:').length) { screen = { change: () => route() }; return frame('vault', 'vaultbox', h('div', { class: 'novault' }, door(), h('h1', {}, T.vaultE), h('p', {}, T.vaultEP), h('div', { class: 'row' }, h('a', { class: 'btn main', href: '#/sets' }, T.startSet), h('a', { class: 'btn', href: '#/scan' }, T.startScan)))); }
     const sum = h('strong', { class: 'sum' }, '…'), facts = h('p', { class: 'facts' }), list = h('div', { class: 'flat vaultgrid' }), more = h('div', { class: 'more-row' }), q = h('input', { type: 'search', placeholder: T.findIn, 'aria-label': T.findIn, oninput: () => { clearTimeout(q.t); q.t = setTimeout(() => draw(true), 160); } }), tools = h('div', { class: 'tools' });
-    frame('vault', 'vaultbox', h('section', { class: 'vaulthead' }, door(), h('div', {}, h('h1', {}, T.vaultT), sum, facts)), h('div', { class: 'vaulttools' }, q, tools), list, more);
+    frame('vault', 'vaultbox', h('section', { class: 'vaulthead' }, door(), h('div', {}, h('h1', {}, T.vaultT), sum, facts, h('button', { type: 'button', class: 'sellb', onclick: askStand }, T.standO))), h('div', { class: 'vaulttools' }, q, tools), list, more);
     const my = (screen = {}); let all = [], size = 0, shown = 0; const held = new Map();
     const read = async (keys) => {
       const ids = ownSets().filter((id) => byId.has(id)), got = await Promise.all(ids.map((id) => setCards(id).catch(() => null))); if (screen !== my) return;
@@ -414,6 +414,7 @@
     const file = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden', 'aria-label': T.restore, onchange: async () => { try { const d = JSON.parse(await file.files[0].text()); if (d.app !== 'binderful' || !Array.isArray(d.items)) throw 0; const put = {}; for (const [k, v] of d.items) if (Core.goodEntry([k, v, 1])) put[k] = v; Store.set(put); toast(T.restored(Object.keys(put).length)); } catch { toast(T.badFile); } file.value = ''; } });
     frame('you', 'you', h('h1', {}, T.you), h('div', { class: 'panels' }, sync, app,
       h('section', { class: 'panel' }, h('h2', {}, T.prefs), sel(T.lang, lang, [['en', 'English'], ['nl', 'Nederlands']], (v) => { lang = v; T = TEXT[v]; ls.set('lang', v); document.documentElement.lang = v; route(); }), sel(T.cur, cur(), [['EUR', T.eur], ['USD', T.usd]], (v) => Store.set({ 's:cur': v })), sel(T.pockets, perPage(), [[4, '4 (2 × 2)'], [9, '9 (3 × 3)'], [12, '12 (4 × 3)'], [16, '16 (4 × 4)']], (v) => Store.set({ 's:pockets': +v }))),
+      h('section', { class: 'panel' }, h('h2', {}, T.stand), h('p', {}, T.standP), h('button', { type: 'button', class: 'main', onclick: askStand }, T.standO)),
       h('section', { class: 'panel' }, h('h2', {}, T.data), h('div', { class: 'row' }, h('button', { type: 'button', onclick: csv }, T.csv), h('button', { type: 'button', onclick: () => save('binderful-backup.json', 'application/json', JSON.stringify({ app: 'binderful', items: [...Store.all('c:').map(([k, v]) => ['c:' + k, v]), ...Store.all('b:').map(([k, v]) => ['b:' + k, v]), ...Store.all('w:').map(([k, v]) => ['w:' + k, v])] })) }, T.backup), h('button', { type: 'button', onclick: () => file.click() }, T.restore), file),
         h('div', { class: 'row' }, Store.account ? h('button', { type: 'button', onclick: async () => { if (await confirm((Store.waiting ? T.outWait + ' ' : '') + T.outQ, T.out)) try { await Store.leave('/api/logout'); route(); } catch { toast(T.offline); } } }, T.out) : null, h('button', { type: 'button', class: 'danger', onclick: async () => { if (await confirm(T.delQ, T.delB, true)) try { Store.account ? await Store.leave('/api/delete') : await Store.wipe(); go('#/'); route(); } catch { toast(T.offline); } } }, T.del)))), foot());
     screen = { status: drawSync, install: drawApp, change: () => 0 }; drawSync(); drawApp();
@@ -427,6 +428,9 @@
     let r; try { r = await Store.link(); } catch { return toast(T.offline); } const n = Store.devices, d = modal('ask link', h('h2', {}, T.linkT), h('p', {}, T.linkP), qr(`${location.origin}/#join=${r.code}`), h('b', { class: 'code' }, r.code.replace(/(.{4})/, '$1 ')));
     const t = setInterval(() => { if (!d.isConnected) clearInterval(t); else if (Store.devices > Math.max(1, n)) { clearInterval(t); d.close(); toast('✓ ' + T.syncOn(Store.devices)); } }, 500);
   }
+  // Cardstand, the app that sells: it gets a code that works once, and reads the cards from then on
+  async function toStand() { try { const r = await Store.link(); for (let i = 0; Store.waiting && i < 40; i++) await new Promise((f) => setTimeout(f, 150)); location.href = `${STAND}#from=${r.code}`; } catch { toast(T.offline); } }
+  function askStand() { const d = modal('ask', h('h2', {}, T.stand), h('p', {}, T.standP), h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: (e) => { e.currentTarget.disabled = true; toStand(); } }, T.standB), h('button', { type: 'button', onclick: () => d.close() }, T.cancel))); }
   function enterCode(code) {
     const inp = h('input', { type: 'text', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'ABCD EFGH', 'aria-label': T.haveCode, value: typeof code === 'string' ? code : '' }), d = modal('ask', h('h2', {}, T.linkT), h('form', { onsubmit: async (e) => { e.preventDefault(); try { await Store.join(inp.value); d.close(); toast(T.joined); } catch (x) { toast(x.status ? T.badCode : T.offline); } } }, inp, h('button', { class: 'main' }, T.joinB))); inp.focus();
   }
@@ -439,6 +443,7 @@
     if (a === 'set' && b) binderScreen(decodeURIComponent(b)); else if (a === 'sets') setsScreen(); else if (a === 'vault') vaultScreen(); else if (a === 'scan') scanScreen(b && decodeURIComponent(b)); else if (a === 'find') findScreen(); else if (a === 'you') youScreen(); else shelfScreen(); scrollTo(0, 0);
   }
   async function arrive() {
+    if (location.hash === '#cardstand') { history.replaceState(null, '', '/#/you'); route(); askStand(); return true; }
     const j = location.hash.match(/^#join=([\w]{8})$/), g = location.hash.match(/^#login=([\w-]{10,100})$/); if (!j && !g) return false; history.replaceState(null, '', '/#/you'); route();
     // A code from a link is only filled in: joining someone's collection takes a tap of your own
     if (j) enterCode(j[1]); else Store.backFromGoogle(g[1]).then(() => { toast('✓ ' + T.signedIn); }, () => toast(T.googleFail)); return true;

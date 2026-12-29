@@ -52,6 +52,29 @@ jobs:
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
       - run: node test/online.mjs ${{ steps.go.outputs.url }}
         working-directory: binder/server
+  # Cardstand sells what is in Binderful: it talks to Binderful's server, so that one goes first
+  stand:
+    needs: binder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test test/*.test.js
+        working-directory: stand
+      - run: npm ci --no-audit --no-fund --prefix binder/server && npm ci --no-audit --no-fund --prefix stand/server
+      - run: npm test
+        working-directory: stand/server
+      - run: |
+          v=${GITHUB_SHA::8}
+          sed -i -E "s#(href|src)=\"(/style\.css|/[a-z]+\.js|/icon\.svg)\"#\1=\"\2?v=$v\"#g" stand/site/index.html stand/site/shop.html && sed -i "s#VERSION = 'dev'#VERSION = '$v'#" stand/site/sw.js
+          grep -q "style.css?v=$v" stand/site/shop.html
+      - id: go
+        run: node deploy.mjs
+        working-directory: stand/server
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
+      - run: node test/online.mjs ${{ steps.go.outputs.url }} https://binderful.misterpicklesstudios.workers.dev
+        working-directory: stand/server
   # The first address (GitHub Pages) sends visitors, their list and old share links on to the new one
   old-address:
     needs: online

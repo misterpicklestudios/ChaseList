@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import { start } from './run.mjs';
+const S = await start();
+const device = (base) => ({ jar: '', async call(method, path, body, origin = base) { const raw = body instanceof Uint8Array; const r = await fetch(base + path, { method, headers: { ...(this.jar && { cookie: this.jar }), origin, 'content-type': raw ? 'image/jpeg' : 'application/json' }, body: raw ? body : body && JSON.stringify(body) }); const c = r.headers.get('set-cookie'); if (c) this.jar = c.split(';')[0]; return { s: r.status, b: r.headers.get('content-type')?.includes('json') ? await r.json() : new Uint8Array(await r.arrayBuffer()) }; } });
+const put = (d, items) => d.call('POST', '/api/sync', { id: 1, put: items.map(([k, v]) => [k, v, Date.now()]) });
+try {
+  const bind = device(S.binderful), pc = device(S.base), phone = device(S.base);
+  assert.equal((await pc.call('GET', '/api/sets')).b.length, 2); assert.equal((await pc.call('GET', '/api/set/sv03.5/0')).b.length, 40); assert.equal((await pc.call('GET', '/api/set/nope')).s, 404);
+  assert.equal((await pc.call('GET', '/api/collection')).s, 401); assert.equal((await pc.call('POST', '/api/connect', { code: 'AAAAAAAA' })).s, 422);
+  // one tap in Binderful joins the two, and a code works once
+  const { b: { code } } = await bind.call('POST', '/api/link', {}); await put(bind, [['c:sv03.5-001|normal', 3], ['c:sv03.5-006|reverse', 1], ['b:sv03.5', 'set']]);
+  assert.equal((await pc.call('POST', '/api/connect', { code }, 'https://evil.example')).s, 404); assert.equal((await pc.call('POST', '/api/connect', { code })).s, 200); assert.equal((await phone.call('POST', '/api/connect', { code })).s, 422);
+  const col = async (d = pc) => Object.fromEntries((await d.call('GET', '/api/collection')).b.items.map((x) => [x[0], x[1]])); assert.deepEqual(await col(), { 'sv03.5-001|normal': 3, 'sv03.5-006|reverse': 1 });
+  await phone.call('POST', '/api/connect', { code: (await bind.call('POST', '/api/link', {})).b.code }); const me = (await pc.call('GET', '/api/me')).b; assert.equal((await phone.call('GET', '/api/me')).b.slug, me.slug, 'the same stand on both');
+  // sold here is gone there, and can be put back
+  assert.equal((await pc.call('POST', '/api/sold', { key: 'sv03.5-001|normal', n: 2 })).b.left, 1); assert.equal((await col())['sv03.5-001|normal'], 1);
+  assert.equal((await pc.call('POST', '/api/sold', { key: 'sv03.5-001|normal', n: -2 })).b.left, 3); assert.equal((await pc.call('POST', '/api/sold', { key: 'x', n: 1 })).s, 400);
+  // the shop shows only what is for sale
+  assert.equal((await phone.call('GET', '/api/shop/' + me.slug)).s, 404, 'closed until opened'); const buyer = device(S.base);
+  const r = await put(pc, [['s:shop', 1], ['s:name', 'Test'], ['i:sv03.5-006|reverse', { off: 1 }], ['i:sv03.5-001|normal', { q: 2, c: 'EX', p: 4.5 }], ['c:sv03.5-001|normal', 9]]); assert.ok(Array.isArray(r.b));
+  const shop = (await buyer.call('GET', '/api/shop/' + me.slug)).b; assert.equal(shop.name, 'Test'); assert.deepEqual(shop.items.map((x) => [x[0], x[1], x[2].c, x[2].p]), [['sv03.5-001|normal', 2, 'EX', 4.5]]);
+  assert.equal((await buyer.call('GET', `/s/${me.slug}`)).s, 200);
+  // photos
+  const jpg = new Uint8Array(5000); jpg.set([0xff, 0xd8, 0xff, 0xe0]); assert.equal((await pc.call('POST', '/api/photo', new Uint8Array(50))).s, 415); assert.equal((await buyer.call('POST', '/api/photo', jpg)).s, 401); assert.equal((await pc.call('POST', '/api/photo', new Uint8Array(1e6).fill(255))).s, 413);
+  const { b: { id } } = await pc.call('POST', '/api/photo', jpg), at = `/p/${me.slug}/${id}.jpg`; assert.equal((await buyer.call('GET', at)).b.length, 5000); await phone.call('POST', '/api/photo/delete', { id }); assert.equal((await buyer.call('GET', at)).s, 404);
+  // signing in with Google moves the collection into another account: the stand follows
+  const old = device(S.binderful); await old.call('POST', '/api/login/google', { ticket: 'c', verifier: 'v' }); await bind.call('POST', '/api/login/google', { ticket: 'c', verifier: 'v' });
+  assert.equal((await col())['sv03.5-001|normal'], 3); assert.equal((await pc.call('GET', '/api/me')).b.slug, me.slug); assert.equal((await buyer.call('GET', '/api/shop/' + me.slug)).b.items.length, 1);
+  // two stands that turn out to be one collection
+  const tab = device(S.binderful), t2 = device(S.base); await t2.call('POST', '/api/connect', { code: (await tab.call('POST', '/api/link', {})).b.code }); await put(t2, [['i:sv08-001|normal', { p: 7 }]]); const p2 = (await t2.call('POST', '/api/photo', jpg)).b.id;
+  await tab.call('POST', '/api/login/google', { ticket: 'c', verifier: 'v' }); assert.equal((await t2.call('GET', '/api/me')).b.slug, me.slug); assert.ok(JSON.stringify((await pc.call('POST', '/api/sync', { hello: true, since: 0, tag: '' })).b).includes('sv08-001|normal')); assert.equal((await buyer.call('GET', `/p/${me.slug}/${p2}.jpg`)).s, 200, 'photos come along');
+  // deleting the collection closes the shop
+  await bind.call('POST', '/api/delete', {}); assert.equal((await buyer.call('GET', '/api/shop/' + me.slug)).s, 404); assert.equal((await pc.call('GET', '/api/me')).b.account, false);
+  console.log('all good');
+} catch (e) { console.error(e, S.log().slice(-2500)); process.exitCode = 1; } finally { S.stop(); setTimeout(() => process.exit(), 300); }

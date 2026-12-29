@@ -1,14 +1,15 @@
 // The collection on this device, the card data, and the line to your other devices.
 const Store = (() => {
   'use strict';
-  const PART = 40, FRESH = 20 * 36e5;
-  const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem('binderful.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { v === null ? localStorage.removeItem('binderful.' + k) : localStorage.setItem('binderful.' + k, JSON.stringify(v)); } catch { /* blocked */ } } };
+  // Cardstand uses this same file, under its own name
+  const APP = globalThis.APP_NAME || 'binderful', PART = 40, FRESH = 20 * 36e5;
+  const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(APP + '.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { v === null ? localStorage.removeItem(APP + '.' + k) : localStorage.setItem(APP + '.' + k, JSON.stringify(v)); } catch { /* blocked */ } } };
   let db = null; const mem = new Map(), dirty = new Set(), hooks = [], cards = new Map();
   const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const table = (name, mode) => db && db.transaction(name, mode || 'readonly').objectStore(name);
   async function open() {
     try {
-      const r = indexedDB.open('binderful', 1); r.onupgradeneeded = () => { r.result.createObjectStore('own'); r.result.createObjectStore('cards'); };
+      const r = indexedDB.open(APP, 1); r.onupgradeneeded = () => { r.result.createObjectStore('own'); r.result.createObjectStore('cards'); };
       db = await ask(r); const t = table('own'), [ks, vs] = await Promise.all([ask(t.getAllKeys()), ask(t.getAll())]);
       ks.forEach((k, i) => { mem.set(k, [vs[i][0], vs[i][1]]); if (vs[i][2]) dirty.add(k); });
       navigator.storage?.persist?.().catch(() => 0);
@@ -16,7 +17,7 @@ const Store = (() => {
   }
   const save = (keys) => { const t = table('own', 'readwrite'); if (t) for (const k of keys) { const e = mem.get(k); e ? t.put([e[0], e[1], dirty.has(k) ? 1 : 0], k) : t.delete(k); } };
   const tell = (keys, remote) => [...hooks].forEach((f) => f(keys, remote));
-  const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('binderful') : null;
+  const tabs = 'BroadcastChannel' in window ? new BroadcastChannel(APP) : null;
   if (tabs) tabs.onmessage = (e) => { if (e.data === 'wiped') return location.reload(); for (const [k, v, t] of e.data) mem.set(k, [v, t]); tell(e.data.map((x) => x[0]), true); };
 
   const get = (k) => { const e = mem.get(k); return e && e[0] !== null ? e[0] : undefined; };
@@ -92,6 +93,8 @@ const Store = (() => {
   const backFromGoogle = async (ticket) => { const verifier = ls.get('verifier', ''); ls.set('verifier', null); await post('/api/login/google', { ticket, verifier }); await joined(); };
   const link = async () => { const r = await post('/api/link'); await joined(); return r; };
   const join = async (code) => { await post('/api/join', { code }); await joined(); };
+  // Cardstand: a code from Binderful joins this device to the collection
+  const connectCode = async (code) => { await post('/api/connect', { code }); await joined(); };
   async function wipe() { account = null; const w = ws; ws = null; w?.close(); for (const k of ['account', 'google', 'tag', 'since']) ls.set(k, null); mem.clear(); dirty.clear(); if (db) await ask(table('own', 'readwrite').clear()); tabs?.postMessage('wiped'); }
   const leave = async (path) => { await post(path); await wipe(); };
 
@@ -122,6 +125,6 @@ const Store = (() => {
     try { const r = (await (await fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD')).json()).rates.USD; if (r > 0.5 && r < 2) { ls.set('rate', { r, t: Date.now() }); return r; } } catch { /* offline */ }
     return old?.r || null;
   }
-  return { ls, open, get, set, all, when, on: (f) => { hooks.push(f); return () => { const i = hooks.indexOf(f); if (i >= 0) hooks.splice(i, 1); }; }, onStatus: (f) => { hooks.status = f; }, connect, check, goGoogle, backFromGoogle, link, join, leave, wipe, sets, setOf, rate, kept, keep, json,
+  return { ls, open, get, set, all, when, on: (f) => { hooks.push(f); return () => { const i = hooks.indexOf(f); if (i >= 0) hooks.splice(i, 1); }; }, onStatus: (f) => { hooks.status = f; }, connect, check, post, connectCode, goGoogle, backFromGoogle, link, join, leave, wipe, sets, setOf, rate, kept, keep, json,
     get state() { return state; }, get devices() { return devices; }, get google() { return google; }, get googleReady() { return googleReady; }, get account() { return !!account; }, get waiting() { return dirty.size; } };
 })();

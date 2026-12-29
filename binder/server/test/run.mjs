@@ -39,4 +39,4 @@ export async function start(port = 8791) {
   for (let i = 0; ; i++) { if (await fetch(base + '/api/health').then((r) => r.ok, () => false)) break; if (i > 80) { stop(); throw new Error('no start\n' + log); } await new Promise((r) => setTimeout(r, 500)); }
   return { base, stop, hits, state, log: () => log };
 }
-if (process.argv[2] === 'stay') { const s = await start(+process.argv[3] || 8791); console.log('ready', s.base); process.on('SIGTERM', () => { s.stop(); process.exit(); }); }
+if (process.argv[2] === 'stay' && process.argv[1] === new URL(import.meta.url).pathname) { const s = await start(+process.argv[3] || 8791); console.log('ready', s.base); process.on('SIGTERM', () => { s.stop(); process.exit(); }); }

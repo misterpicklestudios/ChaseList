@@ -109,3 +109,4 @@ nav { view-transition-name: nav; } header { view-transition-name: head; } #toast
 .fastbar button { flex: 1 1 0; max-width: 2.8rem; min-width: 0; min-height: 2.5rem; padding: 0; font-size: 1.45rem; line-height: 1; color: #fff; background: #ffffff1f; border-radius: 10px; } .fastbar button:last-child { background: var(--lime); color: var(--ink); } .fastbar button:disabled { opacity: .35; } .fastbar output { flex: 0 0 1.6rem; text-align: center; font: 700 1.05rem/1 Barlow, sans-serif; opacity: .6; } .fastbar.some output { opacity: 1; }
 .pk .times { display: none; } .pk .tag { bottom: auto; top: 4%; } .pk .gap { padding-bottom: 2.2rem; } .vcard.none .face { opacity: .34; filter: grayscale(1); }
 .p16 .fastbar { left: 3%; right: 3%; bottom: 3%; } .p16 .fastbar button { min-height: 2.1rem; }
+.sellb { justify-self: start; margin-top: .7rem; }
