@@ -18,7 +18,9 @@
     const o = choice(x.k), qty = Logic.forSale(x.own, o, S, x.keep), price = Logic.price(x.market, o, S);
     return { o, qty, price, cond: Logic.condOf(o, S), lang: Logic.langOf(x.k, o, S), photos: o?.ph || [], ebay: Math.min(o?.e || 0, qty), cm: Math.min(o?.m || 0, qty) };
   }
-  const forListing = (x, st, qty) => ({ key: x.k, name: x.c.n, local: as(x.c, st.lang).n, note: st.o?.n, vital: Logic.vital(x.v), no: x.no, set: x.set, setId: x.setId, version: verName(x.v, S.ad), rarity: x.c.r === 'None' ? '' : x.c.r, lang: st.lang, cond: st.cond, qty, price: st.price, photos: st.photos });
+  // Names in the language of a card can come in after the page is drawn: then the ads are written again
+  const late = () => screen?.late?.();
+  const forListing = (x, st, qty) => ({ key: x.k, name: x.c.n, local: as(x.c, st.lang, late).n, note: st.o?.n, vital: Logic.vital(x.v), no: x.no, set: x.set, setId: x.setId, version: verName(x.v, S.ad), rarity: x.c.r === 'None' ? '' : x.c.r, lang: st.lang, cond: st.cond, qty, price: st.price, photos: st.photos });
 
   // ---- the collection, read live from Binderful ----
   const cardsOf = new Map(); let shape = '';
@@ -89,7 +91,7 @@
   }
   function filtered() {
     const w = view.q.trim().toLowerCase().split(/\s+/).filter(Boolean), out = [];
-    for (const x of items) { const st = state(x), o = st.o; if ((view.set && x.setId !== view.set) || (view.lang && st.lang !== view.lang)) continue; if (!{ bulk: st.qty && st.price && st.price < Math.max(1, S.lot), stamp: x.v.stamp.length || x.v.subtype, sale: st.qty, no: !st.qty, noprice: !st.price, photo: st.photos.length, ebay: o?.e, market: o?.m, all: 1 }[view.show]) continue; if (w.length && !w.every((q) => `${x.c.n} ${as(x.c, st.lang).n} ${x.c.j || ''} ${x.no} ${x.set} ${verName(x.v)}`.toLowerCase().includes(q))) continue; out.push([x, st]); }
+    for (const x of items) { const st = state(x), o = st.o; if ((view.set && x.setId !== view.set) || (view.lang && st.lang !== view.lang)) continue; if (!{ bulk: st.qty && st.price && st.price < Math.max(1, S.lot), stamp: x.v.stamp.length || x.v.subtype, sale: st.qty, no: !st.qty, noprice: !st.price, photo: st.photos.length, ebay: o?.e, market: o?.m, all: 1 }[view.show]) continue; if (w.length && !w.every((q) => `${x.c.n} ${as(x.c, st.lang, late).n} ${x.c.j || ''} ${x.no} ${x.set} ${verName(x.v)}`.toLowerCase().includes(q))) continue; out.push([x, st]); }
     const by = { worth: (a, b) => b[1].price - a[1].price, new: (a, b) => b[0].t - a[0].t, set: () => 0, name: (a, b) => a[0].c.n.localeCompare(b[0].c.n) }; return out.sort((a, b) => by[view.sort](a, b) || b[0].date.localeCompare(a[0].date) || a[0].setId.localeCompare(b[0].setId) || Core.byNumber(a[0].c, b[0].c) || a[0].k.localeCompare(b[0].k));
   }
   function row(x) {
@@ -190,10 +192,10 @@
         h('section', { class: 'panel' }, h('div', { class: 'fields' }, sel(T.take, max, [[0, `${T.takeAll} (${many})`], [10, 10], [25, 25], [50, 50], [100, 100], [150, 150]], (v) => { ls.set('take', +v); draw(); }), sel(T.lot, Math.max(1, S.lot), [[1, money(1)], [2, money(2)], [3, money(3)], [5, money(5)], [10, money(10)]], (v) => setTo('lot', +v)), sel(T.ad, S.ad, Object.entries(Logic.AD).map(([k, v]) => [k, v.name]), (v) => setTo('ad', v)), sel(T.site, site, [['be', 'eBay.be'], ['nl', 'eBay.nl'], ['de', 'eBay.de'], ['com', 'eBay.com ($)']], (v) => { ls.set('site', v); draw(); })), h('div', { class: 'choices', role: 'radiogroup', 'aria-label': T.bulkT }, h('b', {}, T.bulkT), ['lot', 'pick', 'no'].map((k) => h('label', {}, h('input', { type: 'radio', name: 'bulk', checked: S.bulk === k, onchange: () => setTo('bulk', k) }), h('span', {}, T.bulks[k][0], h('small', {}, T.bulks[k][1]))))),
           h('label', { class: 'field' }, h('span', {}, T.noteAll), h('input', { type: 'text', maxlength: 300, value: S.note, placeholder: T.noteAllP, onchange: (e) => setTo('note', e.target.value.trim()) })), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: all2, onchange: (e) => { all2 = e.target.checked; draw(); } }), T.again2),
           h('h3', {}, T.tpl), h('p', { class: 'hint' }, T.tplP), tpl ? h('div', { class: 'row' }, h('span', {}, `✓ ${T.tplOn}: ${tpl.name}`), h('button', { type: 'button', onclick: () => { ls.set('tpl', null); draw(); } }, T.tplOff)) : h('button', { type: 'button', onclick: () => file.click() }, 'CSV…'), file)),
-      h('ul', { class: 'ads' }, list.slice(0, 150).map((l) => h('li', {}, l.photos[0] ? h('img', { class: 'face', src: photoUrl(l.photos[0]), alt: '' }) : face(((y) => as(y.c, l.x.lang))(items.find((x) => x.k === l.x.key))), h('span', {}, h('b', {}, l.title), h('small', {}, [l.lot ? T.lotOf(l.n) : l.pick ? T.pickOf(l.pick.length) : l.qty > 1 ? `${l.qty} ×` : '', Logic.AD[Kit.lang].langs[l.x.lang], l.cond].filter(Boolean).join(' · ')), h('span', { class: 'row' }, h('button', { type: 'button', class: 'lnk', onclick: () => copy(l.title) }, T.copyT), h('button', { type: 'button', class: 'lnk', onclick: () => copy(plain(l.text) + (l.pick ? '\n' + l.pick.map((y) => `${y.name}: ${money(y.price)} (${y.qty})`).join('\n') : '')) }, T.copyX))), h('b', { class: 'tag' }, l.pick && l.pick.some((y) => y.price !== l.price) ? T.from(money(l.price)) : money(l.price))))));
+      h('ul', { class: 'ads' }, list.slice(0, 150).map((l) => h('li', {}, l.photos[0] ? h('img', { class: 'face', src: photoUrl(l.photos[0]), alt: '' }) : face(((y) => as(y.c, l.x.lang, late))(items.find((x) => x.k === l.x.key))), h('span', {}, h('b', {}, l.title), h('small', {}, [l.lot ? T.lotOf(l.n) : l.pick ? T.pickOf(l.pick.length) : l.qty > 1 ? `${l.qty} ×` : '', Logic.AD[Kit.lang].langs[l.x.lang], l.cond].filter(Boolean).join(' · ')), h('span', { class: 'row' }, h('button', { type: 'button', class: 'lnk', onclick: () => copy(l.title) }, T.copyT), h('button', { type: 'button', class: 'lnk', onclick: () => copy(plain(l.text) + (l.pick ? '\n' + l.pick.map((y) => `${y.name}: ${money(y.price)} (${y.qty})`).join('\n') : '')) }, T.copyX))), h('b', { class: 'tag' }, l.pick && l.pick.some((y) => y.price !== l.price) ? T.from(money(l.price)) : money(l.price))))));
     };
     const plain = (t) => { const d = new DOMParser().parseFromString(t, 'text/html'); return [...d.querySelectorAll('p, li')].map((e) => (e.tagName === 'LI' ? '• ' : '') + e.textContent).join('\n'); };
-    frame('ebay', h('h1', {}, T.eT), body, foot()); draw(); screen = { draw, data: calmly(draw), change: calmly(draw) };
+    frame('ebay', h('h1', {}, T.eT), body, foot()); screen = { draw, data: calmly(draw), change: calmly(draw), late: calmly(draw) }; draw();
   }
 
   // ---- Cardmarket ----
@@ -202,9 +204,9 @@
     const draw = () => {
       const all = order().filter(([, st]) => st.qty && st.price), todo = all.filter(([, st]) => st.cm < st.qty), some = hide ? all.filter(([x, st]) => st.cm < st.qty || hold.has(x.k)) : all, groups = new Map(); for (const e of some) groups.get(e[0].setId)?.push(e) || groups.set(e[0].setId, [e]);
       put(body, h('div', { class: 'row bar' }, h('b', {}, todo.length ? T.mLeft(todo.length) : all.length ? T.mAll : T.none), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: hide, onchange: (e) => { hide = e.target.checked; hold = new Set(); ls.set('hide', hide); draw(); } }), T.mHide), h('button', { type: 'button', onclick: () => save('cardstand-cardmarket.csv', '\ufeff' + Logic.toCsv([['idProduct', 'name', 'set', 'number', 'version', 'language', 'condition', 'quantity', 'price'], ...todo.map(([x, st]) => [x.cm || '', x.c.n, x.set, x.c.l, verName(x.v, 'en'), Logic.AD.en.langs[st.lang], st.cond, st.qty - st.cm, st.price.toFixed(2)])])) }, T.mCsv)),
-        [...groups.values()].slice(0, 80).map((g) => h('section', { class: 'mset' }, h('h2', {}, g[0][0].set), h('ul', { class: 'plain' }, g.map(([x, st]) => h('li', { class: st.cm >= st.qty ? 'done' : '' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.cm >= st.qty, 'aria-label': `${T.mTick}: ${x.c.n}`, onchange: (e) => { hold.add(x.k); choose(x.k, { m: e.target.checked ? st.qty : null }); } })), h('span', {}, h('b', {}, `${as(x.c, st.lang).n} ${x.c.l}`), h('small', {}, `${verName(x.v)} · ${Logic.AD[Kit.lang].langs[st.lang]} · ${st.cond} · ${st.qty} ×`)), h('b', {}, money(st.price)), h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: x.cm ? `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${x.cm}${{ en: '&language=1', fr: '&language=2', de: '&language=3', es: '&language=4', it: '&language=5', ja: '&language=7', pt: '&language=8', ko: '&language=10' }[st.lang] || ''}` : `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(x.c.n)}` }, T.mOpen)))))));
+        [...groups.values()].slice(0, 80).map((g) => h('section', { class: 'mset' }, h('h2', {}, g[0][0].set), h('ul', { class: 'plain' }, g.map(([x, st]) => h('li', { class: st.cm >= st.qty ? 'done' : '' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.cm >= st.qty, 'aria-label': `${T.mTick}: ${x.c.n}`, onchange: (e) => { hold.add(x.k); choose(x.k, { m: e.target.checked ? st.qty : null }); } })), h('span', {}, h('b', {}, `${as(x.c, st.lang, late).n} ${x.c.l}`), h('small', {}, `${verName(x.v)} · ${Logic.AD[Kit.lang].langs[st.lang]} · ${st.cond} · ${st.qty} ×`)), h('b', {}, money(st.price)), h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: x.cm ? `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${x.cm}${{ en: '&language=1', fr: '&language=2', de: '&language=3', es: '&language=4', it: '&language=5', ja: '&language=7', pt: '&language=8', ko: '&language=10' }[st.lang] || ''}` : `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(x.c.n)}` }, T.mOpen)))))));
     };
-    frame('market', h('h1', {}, T.mT), h('p', { class: 'lead' }, T.mP), body, foot()); draw(); screen = { draw, data: calmly(draw), change: calmly(draw) };
+    frame('market', h('h1', {}, T.mT), h('p', { class: 'lead' }, T.mP), body, foot()); screen = { draw, data: calmly(draw), change: calmly(draw), late: calmly(draw) }; draw();
   }
 
   // ---- the shop page ----
@@ -216,7 +218,7 @@
       put(body, h('section', { class: 'panel go' }, h('h2', {}, S.shop ? T.wOpen : T.wP.split('.')[0] + '.'), h('p', {}, S.shop ? T.bCards(n) : T.wClosed), S.shop ? [h('a', { class: 'url', href: url, target: '_blank' }, url.replace('https://', '')), h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: () => copy(url) }, T.wCopy), navigator.share && h('button', { type: 'button', onclick: () => navigator.share({ title: S.name || 'Cardstand', url }).catch(() => 0) }, T.wShare), h('a', { class: 'btn', href: url, target: '_blank' }, T.wSee)), qr(url)] : null, h('button', { type: 'button', class: S.shop ? '' : 'main big', onclick: () => setTo('shop', S.shop ? 0 : 1) }, S.shop ? T.wOff : T.wOn)),
         h('section', { class: 'panel' }, text(T.wName, 'name', T.wNameP, 40), text(T.wContact, 'contact', T.wContactP, 80), sel(T.wOrder, S.order, [[0, T.wOrder0], [2, money(2)], [3, money(3)], [5, money(5)], [10, money(10)], [20, money(20)]], (v) => setTo('order', +v)), h('p', { class: 'hint' }, T.wOrderP), h('p', { class: 'warn' }, T.wWarn), h('p', { class: 'hint' }, T.wP)));
     };
-    frame('shop', h('h1', {}, T.wT), body, foot()); draw(); screen = { draw, data: calmly(draw), change: calmly(draw) };
+    frame('shop', h('h1', {}, T.wT), body, foot()); screen = { draw, data: calmly(draw), change: calmly(draw), late: calmly(draw) }; draw();
   }
 
   // ---- more ----
@@ -233,12 +235,13 @@
     if (from) { history.replaceState(null, '', '/'); return door(from[1]); } if (!Store.account) return door();
     const a = location.hash.split('/')[1]; ({ ebay: ebayScreen, market: marketScreen, shop: shopScreen, more: moreScreen, sold: soldScreen }[a] || stockScreen)(); scrollTo(0, 0);
   }
-  async function enter() { try { const m = await (await fetch('/api/me')).json(); if (m.slug) { slug = m.slug; ls.set('slug', slug); } } catch { /* offline */ } readSettings(); route(); read(); }
+  // When the page is already there it is only filled in: an open window stays open and you stay where you were
+  async function enter(here) { try { const m = await (await fetch('/api/me')).json(); if (m.slug) { slug = m.slug; ls.set('slug', slug); } } catch { /* offline */ } readSettings(); if (here) screen?.data?.(); else route(); read(); }
   addEventListener('hashchange', route); addEventListener('click', (e) => document.querySelectorAll('details.menu[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }));
   (async () => {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => 0);
     await Store.open(); readSettings(); route(); await Store.check(); if (!Store.account && $app.querySelector('nav')) route();
     try { const [s, r] = await Promise.all([Store.sets(), Store.rate(), Photos.load('/photos.json')]); sets = new Map(s.map((x) => [x.id, x])); rate = r; } catch { toast(T.offline); }
-    if (Store.account) enter();
+    if (Store.account) enter(!!$app.querySelector('nav'));
   })();
 })();

@@ -51,6 +51,8 @@ try:
         # English, more, leaving
         pc.get_by_role('link', name='Meer').click(); pc.get_by_label('Taal van de app').select_option('en'); expect(pc.get_by_role('link', name='Stock')).to_be_visible(); shot(pc, 'pc-more')
         for a in ('', 'ebay', 'market', 'shop', 'sold', 'more'): pc.goto(URL + '#/' + a); pc.wait_for_timeout(300); assert not re.search('undefined|NaN|\\[object', pc.inner_text('main')), a
+        # Opened straight away, a page still gets the names in the language of the card
+        pc.goto(URL + '?1#/market'); expect(pc.locator('main')).to_contain_text('Carte 1 001'); pc.goto(URL + '?2#/ebay'); pc.get_by_label('Also what is already on eBay').check(); expect(pc.locator('.ads')).to_contain_text('(Carte 1)')
         pc.goto(URL + '#/more'); pc.get_by_role('button', name='Delete everything').click(); pc.get_by_role('button', name='Delete', exact=True).click(); expect(pc.get_by_text('Sell the cards in your binder')).to_be_visible(); assert buy.request.get(url.replace('/s/', '/api/shop/')).status == 404; q.reload(); expect(q.get_by_role('tab').first).to_contain_text('16/95')
         assert not errs, errs; print('all good'); b.close()
 finally: server.send_signal(signal.SIGTERM)
