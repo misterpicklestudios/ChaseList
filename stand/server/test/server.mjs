@@ -20,6 +20,8 @@ try {
   const r = await put(pc, [['s:shop', 1], ['s:name', 'Test'], ['i:sv03.5-006|reverse', { off: 1 }], ['i:sv03.5-001|normal', { q: 2, c: 'EX', p: 4.5 }], ['c:sv03.5-001|normal', 9]]); assert.ok(Array.isArray(r.b));
   const shop = (await buyer.call('GET', '/api/shop/' + me.slug)).b; assert.equal(shop.name, 'Test'); assert.deepEqual(shop.items.map((x) => [x[0], x[1], x[2].c, x[2].p]), [['sv03.5-001|normal', 2, 'EX', 4.5]]);
   assert.equal((await buyer.call('GET', `/s/${me.slug}`)).s, 200);
+  // two of the three are French: the shop shows them apart
+  await put(pc, [['i:sv03.5-001|normal', { c: 'EX', p: 4.5, x: [{ i: 'fr1', h: 2, l: 'fr', p: 6 }] }]]); assert.deepEqual((await buyer.call('GET', '/api/shop/' + me.slug)).b.items.map((x) => [x[0], x[1], x[2].l, x[2].p]), [['sv03.5-001|normal', 1, 'en', 4.5], ['sv03.5-001|normal#fr1', 2, 'fr', 6]]); await put(pc, [['i:sv03.5-001|normal', { q: 2, c: 'EX', p: 4.5 }]]);
   // photos
   const jpg = new Uint8Array(5000); jpg.set([0xff, 0xd8, 0xff, 0xe0]); assert.equal((await pc.call('POST', '/api/photo', new Uint8Array(50))).s, 415); assert.equal((await buyer.call('POST', '/api/photo', jpg)).s, 401); assert.equal((await pc.call('POST', '/api/photo', new Uint8Array(1e6).fill(255))).s, 413);
   const { b: { id } } = await pc.call('POST', '/api/photo', jpg), at = `/p/${me.slug}/${id}.jpg`; assert.equal((await buyer.call('GET', at)).b.length, 5000); await phone.call('POST', '/api/photo/delete', { id }); assert.equal((await buyer.call('GET', at)).s, 404);

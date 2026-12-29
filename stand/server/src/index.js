@@ -46,8 +46,8 @@ async function api(request, env, url) {
     let s = await env.DB.prepare('SELECT id, account, slug FROM stands WHERE slug = ?').bind(shop[1]).first(); if (s) s = await current(env, s); if (!s) throw new Refused(404, 'no-shop');
     const items = await box(env, s.id).everything(), set = Logic.settings(items.filter((e) => e[0].startsWith('s:')).map((e) => [e[0].slice(2), e[1]])); if (!set.shop) throw new Refused(404, 'no-shop');
     const mine = new Map(items.filter((e) => e[0].startsWith('i:') && e[1]).map((e) => [e[0].slice(2), e[1]])), out = [];
-    for (const [k, own, t] of await env.BINDERFUL.collection(s.account)) { const o = mine.get(k), q = Logic.forSale(own, o, set); if (q) out.push([k, q, { p: o?.p, c: Logic.condOf(o, set), l: Logic.langOf(k, o), n: o?.n, ph: o?.ph }, t]); }
-    return reply({ name: set.name, contact: set.contact, note: set.note, rule: { pct: set.pct, min: set.min, step: set.step }, items: out }, 200, { 'cache-control': 'public, max-age=20' });
+    for (const [key, own, t] of await env.BINDERFUL.collection(s.account)) for (const [k, h, o, keep] of Logic.piles(key, own, mine.get(key), set)) { const q = Logic.forSale(h, o, set, keep); if (q) out.push([k, q, { p: o?.p, c: Logic.condOf(o, set), l: Logic.langOf(k, o, set), n: o?.n, ph: o?.ph }, t]); }
+    return reply({ name: set.name, contact: set.contact, note: set.note, order: set.order, rule: { pct: set.pct, min: set.min, step: set.step }, items: out }, 200, { 'cache-control': 'public, max-age=20' });
   }
 
   const same = request.headers.get('origin') === url.origin; let me = await session(request, env);
