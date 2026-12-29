@@ -43,6 +43,11 @@
   }
   setInterval(() => { if (!document.hidden && navigator.onLine) read(); }, 15000); document.addEventListener('visibilitychange', () => { if (!document.hidden) read(); });
 
+  // A screen is not drawn again between pressing and letting go of a button: the press would be lost
+  let down = false; const wait = new Set(); const up = () => setTimeout(() => { down = false; for (const f of [...wait]) { wait.delete(f); f(); } }, 30);
+  addEventListener('pointerdown', () => { down = true; }, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+  const calmly = (draw) => { const mine = () => { if (screen?.draw === draw) draw(); }; return () => { down ? wait.add(mine) : draw(); }; };
+
   // ---- frame ----
   const I = { stock: 'M4 9h16v11H4zM3 9l2-5h14l2 5M9 13h6', ebay: 'M3 12V4h8l10 10-8 8zM7.500 7.500v.01', market: 'M5 4h14v16H5zM8.500 9l1.500 1.500L12.500 8M8.500 15l1.500 1.500 2.500-2.500M15 9.500h1.500M15 15.500h1.500', shop: 'M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5', more: 'M4 7h16M4 12h16M4 17h16' };
   const icon = (d) => { const s = h('svg', { viewBox: '0 0 24 24', class: 'ico', 'aria-hidden': 'true' }); s.append(h('path', { d })); return s; };
@@ -166,7 +171,7 @@
       h('ul', { class: 'ads' }, list.slice(0, 150).map((l) => h('li', {}, l.photos[0] ? h('img', { class: 'face', src: photoUrl(l.photos[0]), alt: '' }) : face(items.find((x) => x.k === l.x.key).c), h('span', {}, h('b', {}, l.title), h('small', {}, [l.lot ? T.lotOf(l.lot.reduce((a, y) => a + y.qty, 0)) : l.qty > 1 ? `${l.qty} ×` : '', Logic.AD[S.ad].langs[l.x.lang], l.cond].filter(Boolean).join(' · ')), h('span', { class: 'row' }, h('button', { type: 'button', class: 'lnk', onclick: () => copy(l.title) }, T.copyT), h('button', { type: 'button', class: 'lnk', onclick: () => copy(plain(l.text)) }, T.copyX))), h('b', { class: 'tag' }, money(l.price))))));
     };
     const plain = (t) => { const d = new DOMParser().parseFromString(t, 'text/html'); return [...d.querySelectorAll('p, li')].map((e) => (e.tagName === 'LI' ? '• ' : '') + e.textContent).join('\n'); };
-    frame('ebay', h('h1', {}, T.eT), body, foot()); draw(); screen = { data: draw, change: draw };
+    frame('ebay', h('h1', {}, T.eT), body, foot()); draw(); screen = { draw, data: calmly(draw), change: calmly(draw) };
   }
 
   // ---- Cardmarket ----
@@ -177,7 +182,7 @@
       put(body, h('div', { class: 'row bar' }, h('b', {}, todo.length ? T.mLeft(todo.length) : all.length ? T.mAll : T.none), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: hide, onchange: (e) => { hide = e.target.checked; hold = new Set(); ls.set('hide', hide); draw(); } }), T.mHide), h('button', { type: 'button', onclick: () => save('cardstand-cardmarket.csv', '\ufeff' + Logic.toCsv([['idProduct', 'name', 'set', 'number', 'version', 'language', 'condition', 'quantity', 'price'], ...todo.map(([x, st]) => [x.cm || '', x.c.n, x.set, x.c.l, verName(x.v, 'en'), Logic.AD.en.langs[st.lang], st.cond, st.qty - st.cm, st.price.toFixed(2)])])) }, T.mCsv)),
         [...groups.values()].slice(0, 80).map((g) => h('section', { class: 'mset' }, h('h2', {}, g[0][0].set), h('ul', { class: 'plain' }, g.map(([x, st]) => h('li', { class: st.cm >= st.qty ? 'done' : '' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.cm >= st.qty, 'aria-label': `${T.mTick}: ${x.c.n}`, onchange: (e) => { hold.add(x.k); choose(x.k, { m: e.target.checked ? st.qty : null }); } })), h('span', {}, h('b', {}, `${x.c.n} ${x.c.l}`), h('small', {}, `${verName(x.v)} · ${Logic.AD[Kit.lang].langs[st.lang]} · ${st.cond} · ${st.qty} ×`)), h('b', {}, money(st.price)), h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: x.cm ? `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${x.cm}` : `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(x.c.n)}` }, T.mOpen)))))));
     };
-    frame('market', h('h1', {}, T.mT), h('p', { class: 'lead' }, T.mP), body, foot()); draw(); screen = { data: draw, change: draw };
+    frame('market', h('h1', {}, T.mT), h('p', { class: 'lead' }, T.mP), body, foot()); draw(); screen = { draw, data: calmly(draw), change: calmly(draw) };
   }
 
   // ---- the shop page ----
@@ -189,7 +194,7 @@
       put(body, h('section', { class: 'panel go' }, h('h2', {}, S.shop ? T.wOpen : T.wP.split('.')[0] + '.'), h('p', {}, S.shop ? T.bCards(n) : T.wClosed), S.shop ? [h('a', { class: 'url', href: url, target: '_blank' }, url.replace('https://', '')), h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: () => copy(url) }, T.wCopy), navigator.share && h('button', { type: 'button', onclick: () => navigator.share({ title: S.name || 'Cardstand', url }).catch(() => 0) }, T.wShare), h('a', { class: 'btn', href: url, target: '_blank' }, T.wSee)), qr(url)] : null, h('button', { type: 'button', class: S.shop ? '' : 'main big', onclick: () => setTo('shop', S.shop ? 0 : 1) }, S.shop ? T.wOff : T.wOn)),
         h('section', { class: 'panel' }, text(T.wName, 'name', T.wNameP, 40), text(T.wContact, 'contact', T.wContactP, 80), h('p', { class: 'warn' }, T.wWarn), h('p', { class: 'hint' }, T.wP)));
     };
-    frame('shop', h('h1', {}, T.wT), body, foot()); draw(); screen = { data: draw, change: draw };
+    frame('shop', h('h1', {}, T.wT), body, foot()); draw(); screen = { draw, data: calmly(draw), change: calmly(draw) };
   }
 
   // ---- more ----
