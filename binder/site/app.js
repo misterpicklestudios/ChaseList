@@ -118,8 +118,8 @@
     if (!Store.all('c:').length) { screen = { change: () => route() }; return frame('vault', 'vaultbox', h('div', { class: 'novault' }, door(), h('h1', {}, T.vaultE), h('p', {}, T.vaultEP), h('div', { class: 'row' }, h('a', { class: 'btn main', href: '#/sets' }, T.startSet), h('a', { class: 'btn', href: '#/scan' }, T.startScan)))); }
     const sum = h('strong', { class: 'sum' }, '…'), facts = h('p', { class: 'facts' }), list = h('div', { class: 'flat vaultgrid' }), more = h('div', { class: 'more-row' }), q = h('input', { type: 'search', placeholder: T.findIn, 'aria-label': T.findIn, oninput: () => { clearTimeout(q.t); q.t = setTimeout(() => draw(true), 160); } }), tools = h('div', { class: 'tools' });
     frame('vault', 'vaultbox', h('section', { class: 'vaulthead' }, door(), h('div', {}, h('h1', {}, T.vaultT), sum, facts)), h('div', { class: 'vaulttools' }, q, tools), list, more);
-    const my = (screen = {}); let all = [], size = 0, shown = 0;
-    const read = async () => {
+    const my = (screen = {}); let all = [], size = 0, shown = 0; const held = new Map();
+    const read = async (keys) => {
       const ids = ownSets().filter((id) => byId.has(id)), got = await Promise.all(ids.map((id) => setCards(id).catch(() => null))); if (screen !== my) return;
       all = []; const seen = new Set();
       ids.forEach((id, i) => (got[i]?.cards || []).forEach((c, at) => { if (seen.has(c.id)) return; seen.add(c.id); for (const v of Core.versions(c)) { const n = Core.count(have, c, v); if (n) all.push({ c, v, n, id, at, p: priceOf(v)?.amount || 0, t: Store.when(`c:${c.id}|${v.key}`) }); } }));
@@ -129,11 +129,19 @@
       put(tools, h('select', { 'aria-label': T.set, onchange: (e) => { opt.set = e.target.value; draw(true); } }, h('option', { value: '' }, T.allSets), ids.map((id) => h('option', { value: id, selected: id === opt.set }, byId.get(id).name + (JA.is(id) ? ' (JP)' : '')))),
         h('select', { 'aria-label': T.sortBy, onchange: (e) => { opt.sort = e.target.value; keepOpt(); draw(true); } }, Object.entries(T.sorts).map(([k, l]) => h('option', { value: k, selected: k === opt.sort }, l))),
         spare ? h('button', { type: 'button', class: 'toggle', 'aria-pressed': opt.double, onclick: (e) => { opt.double = !opt.double; e.currentTarget.setAttribute('aria-pressed', opt.double); draw(true); } }, T.onlyDouble) : null,
-        spare ? h('div', { class: 'seg' }, [[false, T.stacks], [true, T.copies]].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': v === opt.copies, onclick: (e) => { opt.copies = v; keepOpt(); for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget); draw(true); } }, l))) : null);
+        spare ? h('div', { class: 'seg' }, [[false, T.stacks], [true, T.copies]].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': v === opt.copies, onclick: (e) => { opt.copies = v; keepOpt(); for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget); draw(true); } }, l))) : null, fastTick(() => draw(false)));
+      // With quick add a card stays where it is, also when the last one goes: nothing may move under your finger
+      const spots = fast() && !opt.copies && keys?.every((k) => k.startsWith('c:')) && keys.map((k) => [k.slice(2), list.querySelector(`[data-k="${CSS.escape(k.slice(2))}"]`)]);
+      if (spots && spots.every(([k, e]) => e && held.has(k))) { for (const [k, e] of spots) swap(e, tile(all.find((x) => `${x.c.id}|${x.v.key}` === k) || { ...held.get(k), n: 0 }, 0, false)); return; }
       draw(false);
     };
     const order = { new: (a, b) => b.t - a.t, worth: (a, b) => b.p - a.p, name: (a, b) => a.c.n.localeCompare(b.c.n), many: (a, b) => b.n - a.n, set: () => 0 };
-    const tile = (x, i, fresh) => h('button', { type: 'button', class: `cell vcard ${!opt.copies && x.n > 1 ? 'stack' + (x.n > 2 ? ' tall' : '') : ''}${fresh ? ' deal' : ''}`, style: fresh ? `--i:${Math.min(i, 24)}` : null, 'data-k': `${x.c.id}|${x.v.key}`, 'aria-label': `${x.c.n}, ${verName(x.v)}, ${T.haveAlready(x.n)}`, onclick: () => sheet(x.c) },
+    const tile = (x, i, fresh) => {
+      const e = tileBtn(x, i, fresh); if (!fast() || opt.copies) return e;
+      const k = `${x.c.id}|${x.v.key}`, [pile, ...rest] = e.children; held.set(k, x);
+      return h('div', { class: e.className + (x.n ? '' : ' none'), style: e.getAttribute('style'), 'data-k': k, 'data-same': x.n ? 'some' : 'none' }, h('div', { class: 'pk' }, h('button', { type: 'button', class: 'facebtn', 'data-f': 'card', 'aria-label': e.getAttribute('aria-label'), onclick: () => sheet(x.c) }, pile), fastBar(`${x.c.n}, ${verName(x.v)}`, x.n, (d) => bump('c:' + k, d))), rest);
+    };
+    const tileBtn = (x, i, fresh) => h('button', { type: 'button', class: `cell vcard ${!opt.copies && x.n > 1 ? 'stack' + (x.n > 2 ? ' tall' : '') : ''}${fresh ? ' deal' : ''}`, style: fresh ? `--i:${Math.min(i, 24)}` : null, 'data-k': `${x.c.id}|${x.v.key}`, 'aria-label': `${x.c.n}, ${verName(x.v)}, ${T.haveAlready(x.n)}`, onclick: () => sheet(x.c) },
       h('span', { class: 'pile' }, face(x.c, x.v), !opt.copies && x.n > 1 ? h('i', { class: 'times' }, '×' + x.n) : null, x.v.type !== 'normal' || x.v.foil || x.v.stamp.length || x.v.subtype ? h('i', { class: 'tag ' + (x.v.stamp.length || x.v.foil || x.v.subtype ? 'special' : x.v.type), title: verName(x.v) }, verShort(x.v)) : null), h('b', {}, x.c.n), h('small', {}, `${byId.get(x.id).name} · ${x.c.l}`), h('small', { class: 'val' }, showPrice(x.v) + (!opt.copies && x.n > 1 && x.p ? ` · ${money(x.p * x.n)}` : '')));
     function draw(fresh) {
       const w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); let some = all.filter((x) => (!opt.set || x.id === opt.set) && (!opt.double || x.n > 1) && w.every((k) => `${x.c.n} ${x.c.j || ''} ${x.c.l} ${byId.get(x.id).name} ${verName(x.v)}`.toLowerCase().includes(k)));
@@ -141,7 +149,7 @@
       const first = !shown; if (fresh || !shown) shown = 120; size = some.length; put(list, some.length ? some.slice(0, shown).map((x, i) => tile(x, i, fresh || first)) : h('p', { class: 'nothing' }, T.noCards));
       put(more, size > shown ? h('button', { type: 'button', onclick: () => { const from = shown; shown += 240; list.append(...some.slice(from, shown).map((x, i) => tile(x, i, true))); size > shown ? 0 : more.replaceChildren(); more.firstChild && (more.firstChild.textContent = T.moreN(size - shown)); } }, T.moreN(size - shown)) : null);
     }
-    my.change = (keys) => { if (keys.some((k) => /^(c:|x:|s:cur)/.test(k))) read(); }; read();
+    my.change = (keys) => { if (keys.some((k) => /^(c:|x:|s:cur)/.test(k))) read(keys); }; read();
   }
   const door = () => { const s = h('svg', { viewBox: '0 0 120 120', class: 'door', 'aria-hidden': 'true' }); s.innerHTML = '<rect class="d1" x="4" y="4" width="112" height="112" rx="18"/><circle class="d2" cx="60" cy="60" r="42"/><g class="wheel"><path d="M60 26v68M26 60h68M36 36l48 48M84 36 36 84"/><circle cx="60" cy="60" r="21"/><circle class="hub" cx="60" cy="60" r="7"/></g><g class="bolts"><circle cx="18" cy="18" r="3.500"/><circle cx="102" cy="18" r="3.500"/><circle cx="18" cy="102" r="3.500"/><circle cx="102" cy="102" r="3.500"/></g>'; return s; };
 
@@ -159,6 +167,17 @@
 
   // ---- a card in a sleeve ----
   const face = (c, v, big, say) => { const e = h('span', { class: `face ${v ? v.type : ''} ${v?.foil ? 'foil' : ''}` }), i = Photos.options(c.id, c.img).length ? picture(c.id, c.img, big, (o) => { if (o) i.classList.add('ok'); else { e.replaceChildren(blank(c)); e.closest('.pocket')?.classList.add('bare'); } say?.(o); }) : null; e.append(i || blank(c)); return e; };
+  // Quick add: a - and a + on every card, for whoever has a pile to get through
+  const fast = () => ls.get('fast', false);
+  const fastTick = (redraw) => h('label', { class: 'check fast', title: T.fastP }, h('input', { type: 'checkbox', checked: fast(), onchange: (e) => { ls.set('fast', e.target.checked); redraw(); } }), T.fast);
+  const bump = (k, d) => { const n = Math.max(0, Math.min(999, (Store.get(k) || 0) + d)); navigator.vibrate?.(8); Store.set({ [k]: n || null }); };
+  const fastBar = (name, n, on) => h('span', { class: 'fastbar' + (n ? ' some' : '') }, h('button', { type: 'button', 'data-f': 'less', 'aria-label': `${T.less}: ${name}`, disabled: !n, onclick: () => on(-1) }, '−'), h('output', {}, n), h('button', { type: 'button', 'data-f': 'more', 'aria-label': `${T.add}: ${name}`, onclick: () => on(1) }, '+'));
+  // Puts the new version of a card in the place of the old one. Only the number changed: then the picture stays as it is
+  function swap(old, e) {
+    const f = old.contains(document.activeElement) ? document.activeElement.dataset.f || 'card' : '', bar = old.querySelector('.fastbar'), next = e.querySelector('.fastbar'); let now = e;
+    if (bar && next && old.dataset.same && old.dataset.same === e.dataset.same) { bar.replaceWith(next); const [v, w] = [old, e].map((x) => x.querySelector('.val')); if (v && w) v.replaceWith(w); now = old; } else old.replaceWith(e);
+    if (f) (now.querySelector(`[data-f="${f}"]:not(:disabled)`) || (now.matches('button') ? now : now.querySelector('button:not(:disabled)')))?.focus();
+  }
   const blank = (c) => h('span', { class: 'blank' }, h('b', {}, /^#\d+$/.test(c.n) ? '' : c.n), c.j ? h('small', { lang: 'ja' }, c.j) : null, h('small', {}, c.l));
   function pocketEl(p, act) {
     const n = Core.inPocket(have, p), v = Core.shown(have, p, cur(), rate), short = p.ver || n ? verShort(v) : '', label = `${p.card.l} ${p.card.n}, ${verName(v)}, ${n ? T.haveAlready(n) : T.missing}`;
@@ -167,7 +186,8 @@
     e.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; navigator.vibrate?.(15); sheet(p.card, act.set); }, 480); });
     for (const t of ['pointerup', 'pointerleave', 'pointercancel']) e.addEventListener(t, () => clearTimeout(hold));
     e.addEventListener('contextmenu', (x) => { x.preventDefault(); clearTimeout(hold); if (!held) { held = true; sheet(p.card, act.set); setTimeout(() => { held = false; }, 600); } }); e.addEventListener('click', () => { if (held) return; n ? sheet(p.card, act.set) : putIn(p.card, p.ver || p.all[0]); });
-    return e;
+    if (!fast()) return e;
+    e.removeAttribute('data-id'); return h('div', { class: 'pk', 'data-id': p.id, 'data-same': v.key + (n ? '+' : '-') }, e, fastBar(`${p.card.l} ${p.card.n}, ${verName(v)}`, n, (d) => bump(`c:${p.card.id}|${v.key}`, d)));
   }
   function putIn(c, v, n = 1) { const k = `c:${c.id}|${v.key}`, old = Store.get(k); Store.set({ [k]: (old || 0) + n }); navigator.vibrate?.(12); toast(T.putIn(c.n + (v.type === 'normal' && !v.foil ? '' : ` (${verName(v)})`)), () => Store.set({ [k]: old ?? null })); }
 
@@ -210,7 +230,7 @@
     const act = { set: id };
     function drawTools() {
       const seg = (cls, options, value, on) => h('div', { class: 'seg ' + cls }, options.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': v === value, onclick: () => on(v) }, l)));
-      put(tools, seg('', [['book', T.book], ['list', T.list]], view, (v) => { view = v; ls.set('view', v); draw(); }), view === 'list' ? seg('', [['all', T.all], ['missing', T.missing], ['owned', T.owned], ['double', T.double]], only, (v) => { only = v; draw(); }) : null,
+      put(tools, seg('', [['book', T.book], ['list', T.list]], view, (v) => { view = v; ls.set('view', v); draw(); }), view === 'list' ? seg('', [['all', T.all], ['missing', T.missing], ['owned', T.owned], ['double', T.double]], only, (v) => { only = v; draw(); }) : null, fastTick(draw),
         h('span', { class: 'gapfill' }), h('button', { type: 'button', onclick: quick }, T.fill), h('a', { class: 'btn scanlink', href: '#/scan/' + id }, T.scan), more());
     }
     function more() {
@@ -270,7 +290,7 @@
       if (!hit.length) return;
       // A card scanned on the phone: turn to its page, so you see it slide in on the PC
       if (remote === true && view === 'book' && !turning && !document.querySelector('dialog[open]')) { const at = Math.floor(pk.indexOf(hit[hit.length - 1]) / perPage()); if (Core.inPocket(have, hit[hit.length - 1]) && !spread().includes(at)) { page = at; drawBook(); toast(T.newHere); } }
-      for (const p of hit) for (const old of box.querySelectorAll(`[data-id="${CSS.escape(p.id)}"]`)) { const was = old.classList.contains('in'), e = pocketEl(p, act), now = e.classList.contains('in'); if (view === 'list' && only !== 'all' && was !== now) { old.classList.add(now ? 'gone' : 'gone'); setTimeout(() => old.closest('.cell')?.remove(), 350); continue; } if (now && !was) e.classList.add('slide'); else if (was && !now) e.classList.add('leave'); const f = document.activeElement === old; old.replaceWith(e); if (f) e.focus(); }
+      for (const p of hit) for (const old of box.querySelectorAll(`[data-id="${CSS.escape(p.id)}"]`)) { const isIn = (x) => x.matches('.in') || !!x.querySelector('.in'), was = isIn(old), e = pocketEl(p, act), now = isIn(e); if (view === 'list' && only !== 'all' && was !== now && !fast()) { old.classList.add(now ? 'gone' : 'gone'); setTimeout(() => old.closest('.cell')?.remove(), 350); continue; } if (now && !was) e.classList.add('slide'); else if (was && !now) e.classList.add('leave'); swap(old, e); }
     };
     my.key = (e) => { if (view !== 'book' || document.querySelector('dialog[open]') || /INPUT|SELECT/.test(document.activeElement?.tagName)) return; if (e.key === 'ArrowRight') turn(page + (wide() ? 2 : 1)); if (e.key === 'ArrowLeft') turn(page - (wide() ? 2 : 1)); };
     let w = wide(); my.resize = () => { if (view !== 'book') return; if (wide() !== w) { w = wide(); drawBook(); } else size(); };
@@ -305,11 +325,20 @@
         // The set with that many cards first, then the exact name, then names that start with it as a whole word, and the newest first
         const rank = (c) => { const n = c.name.toLowerCase(); return (total && byId.get(Core.setIdOf(c.id)).official !== total ? 10 : 0) + (!low || n === low ? 0 : n.startsWith(low + ' ') || n.startsWith(low + '-') ? 1 : n.split(/[ -]/).includes(low) ? 2 : 3); };
         r.sort((a, b) => rank(a) - rank(b) || date(b).localeCompare(date(a)));
-        out.replaceChildren(...(r.length ? r.slice(0, 120).map((c) => { const s = byId.get(Core.setIdOf(c.id)), card = { id: c.id, n: c.name, l: c.localId, img: c.image || '', v: [] }, mine = Store.all(`c:${c.id}|`).reduce((n, x) => n + x[1], 0); return h('button', { type: 'button', class: 'cell' + (mine ? ' mine' : ''), onclick: async (e) => { const b = e.currentTarget; b.classList.add('busy'); try { sheet(await oneCard(c.id)); } catch { toast(T.failed); } b.classList.remove('busy'); } }, face(card), h('b', {}, c.name), h('small', {}, `${s.name} · ${c.localId}`), mine ? h('i', { class: 'times' }, '×' + mine) : null); }) : [h('p', { class: 'nothing' }, T.noCards)]));
+        out.replaceChildren(...(r.length ? r.slice(0, 120).map(found) : [h('p', { class: 'nothing' }, T.noCards)]));
       } catch { if (my === no) out.replaceChildren(h('p', { class: 'nothing' }, navigator.onLine ? T.failed : T.offline)); }
     }
-    const tabs = h('div', {}), seg = () => put(tabs, langSeg(ls.get('ja', false), (v) => { ls.set('ja', v); seg(); run(); })); seg();
-    frame('find', 'find', h('div', { class: 'head' }, h('h1', {}, T.find), tabs, q), out); run(); if (wide()) q.focus(); screen = { change: (k, remote) => { if (k.some((x) => x.startsWith('c:'))) run(); void remote; } };
+    // Quick add takes the version you already have, or the plain one; tapping the card shows them all
+    const one = async (c, d) => { const mine = Store.all(`c:${c.id}|`).filter((x) => x[1] > 0); if (mine.length) return bump(`c:${c.id}|${mine[0][0]}`, d); if (d < 0) return; try { bump(`c:${c.id}|${Core.versions(await oneCard(c.id))[0].key}`, d); } catch { toast(T.failed); } };
+    const found = (c) => {
+      const s = byId.get(Core.setIdOf(c.id)), card = { id: c.id, n: c.name, l: c.localId, img: c.image || '', v: [] }, mine = Store.all(`c:${c.id}|`).reduce((n, x) => n + x[1], 0), names = [h('b', {}, c.name), h('small', {}, `${s.name} · ${c.localId}`)];
+      const open = async (e) => { const b = e.currentTarget; b.classList.add('busy'); try { sheet(await oneCard(c.id)); } catch { toast(T.failed); } b.classList.remove('busy'); }, cls = 'cell' + (mine ? ' mine' : '');
+      const e = !fast() ? h('button', { type: 'button', class: cls, 'data-c': c.id, onclick: open }, face(card), names, mine ? h('i', { class: 'times' }, '×' + mine) : null)
+        : h('div', { class: cls, 'data-c': c.id, 'data-same': mine ? 'some' : 'none' }, h('div', { class: 'pk' }, h('button', { type: 'button', class: 'facebtn', 'data-f': 'card', 'aria-label': `${c.name}, ${s.name} ${c.localId}`, onclick: open }, face(card)), fastBar(`${c.name}, ${s.name} ${c.localId}`, mine, (d) => one(c, d))), names);
+      e.card = c; return e;
+    };
+    const tabs = h('div', { class: 'findopts' }), seg = () => put(tabs, langSeg(ls.get('ja', false), (v) => { ls.set('ja', v); seg(); run(); }), fastTick(run)); seg();
+    frame('find', 'find', h('div', { class: 'head' }, h('h1', {}, T.find), tabs, q), out); run(); if (wide()) q.focus(); screen = { change: (keys) => { for (const id of new Set(keys.filter((x) => x.startsWith('c:')).map((x) => x.slice(2).split('|')[0]))) { const e = out.querySelector(`[data-c="${CSS.escape(id)}"]`); if (e) swap(e, found(e.card)); } } };
   }
 
   // ---- scanner ----
