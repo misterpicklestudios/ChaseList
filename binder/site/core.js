@@ -91,6 +91,8 @@
     const k = want.find((x) => keys.includes(x)) || (keys.length === 1 && !first ? keys[0] : null);
     return k ? pos(tp[k].marketPrice, tp[k].midPrice, tp[k].lowPrice) : 0;
   }
+  // The source gives these cards the Cardmarket price of another card of their set (Rayquaza ☆ that of the plain Rayquaza), so it is left out
+  const STRANGER = new Set(['ex8-98', 'ex8-99', 'ex8-107', 'ex13-103', 'ex13-104', 'ecard1-56', 'pl4-4', 'pl4-67', 'sv03.5-023', 'sv03.5-137']);
   function trim(c) {
     let list = (c.variants_detailed || []).map((d) => ({ ...d }));
     if (!list.length) list = TYPES.filter((t) => (c.variants || {})[t]).map((type) => ({ type }));
@@ -100,7 +102,7 @@
     const v = list.map((d) => {
       // The price of the whole card only counts for its plain versions: a stamped promo without a price stays unknown
       const pr = own(d) || (plain(d) ? c.pricing : null);
-      const cm = pr && pr.cardmarket, mixed = cm && list.some((o) => o !== d && o.type === 'normal' && plain(o) && ((own(o) || c.pricing || {}).cardmarket || {}).idProduct === cm.idProduct);
+      const cm = STRANGER.has(c.id) ? null : pr && pr.cardmarket, mixed = cm && list.some((o) => o !== d && o.type === 'normal' && plain(o) && ((own(o) || c.pricing || {}).cardmarket || {}).idProduct === cm.idProduct);
       const o = { type: d.type };
       if (d.subtype) o.subtype = d.subtype;
       if (d.size && d.size !== 'standard') o.size = d.size;

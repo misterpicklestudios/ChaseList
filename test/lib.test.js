@@ -62,3 +62,8 @@ test('foil patterns are versions of their own, and old lists still find theirs',
   a.deepEqual(L.versions(c).map((v) => v.key), ['normal', 'reverse.foil-pokeball', 'reverse.foil-masterball']); a.equal(L.prices(c, 'reverse.foil-masterball').cardmarket.amount, 338.17); a.equal(L.prices(c, 'reverse').cardmarket.amount, 0.29); a.equal(c.jp, 'ピカチュウ');
   a.equal(L.cleanList({ items: [{ id: 'ja.SV2a-025', version: 'reverse.foil-masterball' }] }).items.length, 1);
 });
+
+test('a price that belongs to another card is not shown', () => {
+  const c = (id) => ({ id, variants: { holo: true }, pricing: { cardmarket: { idProduct: 1, trend: 514.73 }, tcgplayer: null } });
+  a.equal(L.prices(c('ex8-107'), 'holo').cardmarket, null); a.equal(L.prices(c('ex8-102'), 'holo').cardmarket.amount, 514.73);
+});

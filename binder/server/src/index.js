@@ -46,7 +46,7 @@ const setCards = (env, id) => cached(env, `list2:${id}`, async () => {
   if (ja && !s.cards.length) s.cards = JA.numbered(JA.bare(id), s.cardCount?.official || 0);
   return { id, name: ja ? JA.setName(id, s.name) : s.name, date: s.releaseDate || '', logo: s.logo || '', symbol: s.symbol || '', official: s.cardCount?.official || 0, ids: s.cards.map((x) => (ja ? JA.card(x) : x)).map((c) => [c.id, c.name, c.localId, c.image || '', ...(c.jp ? [c.jp] : [])]) };
 });
-const part = (env, id, n) => cached(env, `part2:${id}:${n}`, async () => {
+const part = (env, id, n) => cached(env, `part3:${id}:${n}`, async () => {
   const { ids } = JSON.parse(await setCards(env, id)), mine = ids.slice(n * PART, (n + 1) * PART);
   if (!mine.length) throw new Refused(404, 'no-part');
   const cards = await Promise.all(mine.map(async ([cid, name]) => { if (/^#\d+$/.test(name)) return null; const c = await dex(env, `cards/${own(cid)}`, lang(cid)); return c && JA.is(cid) ? JA.card(c) : c; }));

@@ -49,6 +49,8 @@
 
   const positive = (...xs) => xs.find((x) => typeof x === 'number' && x > 0) ?? null;
 
+  // The source gives these cards the Cardmarket price of another card of their set (Rayquaza ☆ that of the plain Rayquaza), so it is left out
+  const STRANGER = new Set(['ex8-98', 'ex8-99', 'ex8-107', 'ex13-103', 'ex13-104', 'ecard1-56', 'pl4-4', 'pl4-67', 'sv03.5-023', 'sv03.5-137']);
   function prices(card, key) {
     const all = versions(card);
     const bareKey = (k) => k.split('.').filter((p) => !p.startsWith('foil-')).join('.');
@@ -56,7 +58,7 @@
     const ver = all.find((v) => v.key === key) || (key && all.find((v) => bareKey(v.key) === bareKey(key))) || all[0];
     const parts = ver.key.split('.');
     const type = parts[0], first = parts.includes('1st-edition');
-    const cm = ver.pricing?.cardmarket, tp = ver.pricing?.tcgplayer;
+    const cm = STRANGER.has(card.id) ? null : ver.pricing?.cardmarket, tp = ver.pricing?.tcgplayer;
     const out = { key: ver.key, cardmarket: null, tcgplayer: null };
 
     if (cm) {
