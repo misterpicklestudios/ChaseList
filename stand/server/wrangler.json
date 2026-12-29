@@ -5,7 +5,7 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "preview_urls": false,
-  "vars": { "GUMROAD_PRODUCT": "rM2BJW16pRn2Y_gbkO6LqQ==", "GUMROAD_URL": "", "OWNER": "0e7c82e6805baee63741d2ee0a728bd97b847195c6dd302c1c002fe08c437ee3" },
+  "vars": { "GUMROAD_PRODUCT": "rM2BJW16pRn2Y_gbkO6LqQ==", "GUMROAD_URL": "https://picklestudio.gumroad.com/l/pickle-premium", "OWNER": "0e7c82e6805baee63741d2ee0a728bd97b847195c6dd302c1c002fe08c437ee3" },
   "assets": { "directory": "../dist", "run_worker_first": ["/api/*", "/p/*", "/s/*"], "binding": "ASSETS" },
   "services": [{ "binding": "BINDERFUL", "service": "binderful", "entrypoint": "Sister" }],
   "d1_databases": [{ "binding": "DB", "database_name": "cardstand", "database_id": "local", "migrations_dir": "migrations" }],
