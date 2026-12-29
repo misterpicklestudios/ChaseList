@@ -75,6 +75,19 @@ jobs:
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
       - run: node test/online.mjs ${{ steps.go.outputs.url }} https://binderful.misterpicklesstudios.workers.dev
         working-directory: stand/server
+  # Rip Room keeps saved games and crews here. The game itself is on the studio's site
+  rip:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: rip/server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund && npm test
+      - id: go
+        run: node deploy.mjs
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' }
+      - run: node test/server.mjs ${{ steps.go.outputs.url }}
   # The first address (GitHub Pages) sends visitors, their list and old share links on to the new one
   old-address:
     needs: online
