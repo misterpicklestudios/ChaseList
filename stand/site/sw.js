@@ -1,6 +1,6 @@
 // The newest version when online; the app, the card data and the photos you have seen when offline.
 const VERSION = 'dev', SHELL = 'cardstand-shell', PHOTOS = 'cardstand-photos';
-const FILES = ['/', 'name.js', 'style.css', 'text.js', 'core.js', 'ja.js', 'photos.js', 'photos.json', 'qr.js', 'logic.js', 'store.js', 'kit.js', 'app.js', 'icon.svg', 'icon-192.png', 'app.webmanifest', 'fonts/barlow-400.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-condensed-700.woff2', 'fonts/barlow-condensed-800i.woff2'];
+const FILES = ['/', 'name.js', 'style.css', 'text.js', 'core.js', 'ja.js', 'photos.js', 'photos.json', 'qr.js', 'logic.js', 'store.js', 'kit.js', 'app.js', 'fresh.js', 'icon.svg', 'icon-192.png', 'app.webmanifest', 'fonts/barlow-400.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-condensed-700.woff2', 'fonts/barlow-condensed-800i.woff2'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then((c) => Promise.all(FILES.map((f) => c.add(new Request(f, { cache: 'reload' })).catch(() => 0))))); });
 self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 let puts = 0;

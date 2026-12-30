@@ -17,6 +17,8 @@ jobs:
         working-directory: server
       # A version in every address, so browsers never mix an old file with a new page
       - run: |
+          # Fingerprint for fresh.js: tells open pages that there is something new
+          h=$(find site -type f ! -name photos.json ! -name '*.bin' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-10); sed -i "s#data-v=\"dev\"#data-v=\"$h\"#" site/index.html; grep -q "data-v=\"$h\"" site/index.html
           sed -i -E "s#(href|src)=\"(style\.css|[a-z]+\.js|icon\.svg)\"#\1=\"\2?v=${GITHUB_SHA::8}\"#g" site/index.html
           grep -q "style.css?v=${GITHUB_SHA::8}" site/index.html
       - id: go
@@ -43,6 +45,7 @@ jobs:
           node -e "const f=require('fs'),a=JSON.parse(f.readFileSync('/tmp/new/photos.json')),p='binder/site/photos.json',b=JSON.parse(f.readFileSync(p)),n=(x)=>Object.keys(x.ja).length+Object.keys(x.names).length+Object.keys(x.packs||{}).length;if(a.v===b.v&&n(a)>=n(b))f.copyFileSync('/tmp/new/photos.json',p);console.log(a.v,b.v,n(a),n(b))"
         env: { GH_TOKEN: '${{ github.token }}' }
       - run: |
+          h=$(find binder/site -type f ! -name photos.json ! -name '*.bin' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-10); sed -i "s#data-v=\"dev\"#data-v=\"$h\"#" binder/site/index.html; grep -q "data-v=\"$h\"" binder/site/index.html
           cd binder/site && v=${GITHUB_SHA::8}${GITHUB_RUN_ID: -4}
           sed -i -E "s#(href|src)=\"(style\.css|[a-z]+\.js|icon\.svg)\"#\1=\"\2?v=$v\"#g" index.html && sed -i "s#VERSION = 'dev'#VERSION = '$v'#" sw.js core.js
           grep -q "style.css?v=$v" index.html && grep -q "VERSION = '$v'" sw.js
@@ -66,6 +69,7 @@ jobs:
       - run: npm test
         working-directory: stand/server
       - run: |
+          h=$(find stand/site -type f ! -name photos.json ! -name '*.bin' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-10); sed -i "s#data-v=\"dev\"#data-v=\"$h\"#" stand/site/index.html; grep -q "data-v=\"$h\"" stand/site/index.html
           v=${GITHUB_SHA::8}
           sed -i -E "s#(href|src)=\"(/style\.css|/[a-z]+\.js|/icon\.svg)\"#\1=\"\2?v=$v\"#g" stand/site/index.html stand/site/shop.html && sed -i "s#VERSION = 'dev'#VERSION = '$v'#" stand/site/sw.js
           grep -q "style.css?v=$v" stand/site/shop.html
