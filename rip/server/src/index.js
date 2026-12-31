@@ -2,6 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { checkName } from './names.js';
 import './shop.js';
+export { Room } from './room.js';
 
 const { Shop } = globalThis, ABC = '23456789abcdefghjkmnpqrstuvwxyz2', CODE = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', MAX_SAVE = 1.9e6, MAX_CREW = 8;
 class Refused extends Error { constructor(status, why) { super(why); this.status = status; } }
@@ -44,6 +45,8 @@ async function api(request, env, url) {
     const me = await session(token, env); if (!me) throw new Refused(401, 'signed-out'); if (!me.crew) throw new Refused(404, 'no-crew');
     const to = new Request('https://crew/live', request); to.headers.set('x-member', await publicId(me.id)); return crewOf(env, me.crew).fetch(to);
   }
+  // Rip Room 3D: the way round for players whose computers cannot reach each other. No account needed, only the code of the room
+  if (path === 'GET /v1/room') { const code = url.searchParams.get('code') || '', key = url.searchParams.get('key') || ''; if (request.headers.get('upgrade') !== 'websocket' || !/^[A-Z0-9]{6}$/.test(code) || !/^[a-z0-9]{0,40}$/.test(key) || (key && key.length < 20)) throw new Refused(400, 'bad-request'); await limit(env.DOOR_LIMIT); return env.ROOM.get(env.ROOM.idFromName(code)).fetch(request); }
   await limit(env.READ_LIMIT); const token = (request.headers.get('authorization') || '').replace(/^Bearer /, ''), me = await session(token, env);
   if (path === 'GET /v1/me') { if (!me) return { ready: await googleReady(env) }; return about(env, me); }
   if (request.method !== 'POST') throw new Refused(404, 'not-found');

@@ -7,8 +7,8 @@
   "preview_urls": false,
   "vars": { "LOGIN_URL": "https://clever-hour.misterpicklestudios.workers.dev/v1/login/google/who", "GAME": "https://misterpicklestudios.github.io" },
   "d1_databases": [{ "binding": "DB", "database_name": "riproom", "database_id": "local", "migrations_dir": "migrations" }],
-  "durable_objects": { "bindings": [{ "name": "SAVE", "class_name": "Save" }, { "name": "CREW", "class_name": "Crew" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Save", "Crew"] }],
+  "durable_objects": { "bindings": [{ "name": "SAVE", "class_name": "Save" }, { "name": "CREW", "class_name": "Crew" }, { "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Save", "Crew"] }, { "tag": "v2", "new_sqlite_classes": ["Room"] }],
   "ratelimits": [
     { "name": "DOOR_LIMIT", "namespace_id": "5501", "simple": { "limit": 30, "period": 60 } },
     { "name": "READ_LIMIT", "namespace_id": "5502", "simple": { "limit": 300, "period": 60 } }
